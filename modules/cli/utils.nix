@@ -1,7 +1,7 @@
 { config, ... }:
 {
   den.aspects.cli.utils = {
-    os.nixpkgs.overlays = [ config.flake.overlays.default ];
+    os.nixpkgs.overlays = [ config.packagesOverlay ];
 
     homeManager =
       { pkgs, ... }:
