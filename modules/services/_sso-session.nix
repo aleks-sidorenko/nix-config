@@ -10,7 +10,7 @@ rec {
   # The harness gives every account the password `test`.
   signIn =
     id:
-    call "succeed" ''[ "$(${status portalName} -c ${jar id} -H 'Content-Type: application/json' -d ${
+    call "wait_until_succeeds" ''[ "$(${status portalName} -c ${jar id} -H 'Content-Type: application/json' -d ${
       lib.escapeShellArg (
         builtins.toJSON {
           username = id;

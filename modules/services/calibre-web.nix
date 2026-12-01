@@ -51,9 +51,7 @@ in
           portalName = "${sso.portal}.${public}";
         };
         inherit (config.services.nginx.virtualHosts.${vhostName}) serverName;
-        member = lib.findFirst (id: lib.any (g: lib.elem g allowedGroups) users.${id}.groups) null (
-          lib.attrNames users
-        );
+        member = lib.findFirst (id: lib.elem sso.family users.${id}.groups) null (lib.attrNames users);
       in
       [
         ''machine.wait_for_unit("calibre-web.service")''
@@ -96,13 +94,24 @@ in
           else:
               sys.exit("calibre-web never created its user table")
 
+          # Columns the app fills in Python rather than in the schema; a NULL
+          # in them breaks the home page and hides every book.
+          locale, language = db.execute(
+              "select coalesce(config_default_locale, 'en'),"
+              " coalesce(config_default_language, 'all') from settings"
+          ).fetchone()
+
           for p in people:
-              # The password is random and unhashed, so only the proxy signs in.
               db.execute(
-                  "insert or ignore into user (name, email, role, password, sidebar_view)"
-                  " select ?, ?, ?, ?, ?"
+                  "insert into user (name, email, role, password, sidebar_view,"
+                  " kindle_mail, locale, default_language, denied_tags, allowed_tags,"
+                  " denied_column_value, allowed_column_value, view_settings,"
+                  " kobo_only_shelves_sync)"
+                  " select ?, ?, ?, ?, ?, ''', ?, ?, ''', ''', ''', ''', '{}', 0"
                   " where not exists (select 1 from user where lower(name) = lower(?))",
-                  (p["name"], p["email"], p["role"], secrets.token_hex(32), p["sidebar"], p["name"]),
+                  (p["name"], p["email"], p["role"],
+                   # Random and unhashed, so only the proxy signs in.
+                   secrets.token_hex(32), p["sidebar"], locale, language, p["name"]),
               )
           db.commit()
         '';
