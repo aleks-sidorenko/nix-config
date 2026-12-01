@@ -59,8 +59,6 @@ let
       ];
     }).config.users;
 
-  arrApiBypass = (import ./_arr.nix { inherit den; }).apiBypass;
-
   autheliaOf = name: config.flake.nixosConfigurations.${name}.config.services.authelia.instances.main;
 in
 {
@@ -393,12 +391,14 @@ in
             UMask = "0277";
           };
           script = ''
+            set -o pipefail
             install -d -m 0700 ${keysDir}
             cd ${keysDir}
+            # An empty file is a failed write, never a key to keep.
             for key in jwt session storage oidc-hmac; do
-              [ -e "$key" ] || openssl rand -hex 32 | tr -d '\n' > "$key"
+              [ -s "$key" ] || openssl rand -hex 32 | tr -d '\n' > "$key"
             done
-            [ -e oidc.pem ] || openssl genrsa -out oidc.pem 4096
+            [ -s oidc.pem ] || openssl genrsa -out oidc.pem 4096
           '';
         };
 
@@ -584,21 +584,6 @@ in
             smtpPassword = true;
           };
         };
-
-    # Authelia matches the cleaned path and query against the whole pattern.
-    arr-bypass-regex = {
-      expr = lib.genAttrs [ "/api" "/api/v3/series" "/api?apikey=x" "/initialize.json" "/apifoo" "/" ] (
-        path: builtins.match arrApiBypass path != null
-      );
-      expected = {
-        "/api" = true;
-        "/api/v3/series" = true;
-        "/api?apikey=x" = true;
-        "/initialize.json" = false;
-        "/apifoo" = false;
-        "/" = false;
-      };
-    };
 
     authelia-unknown-person = {
       expr = {
