@@ -7,18 +7,16 @@
 let
   inherit (lib) types;
   inherit (import ./_sso.nix) groups;
+  realHosts = import ./_real-hosts.nix { inherit config lib; };
 
   user = "authelia-main";
   stateDir = "/var/lib/${user}";
   keysDir = "${stateDir}/keys";
   port = 9091;
   portal = "auth";
+  authz = "/internal/authelia/authz";
 
-  adminsOf = users: lib.attrNames (lib.filterAttrs (_: u: lib.elem "admins" u.groups) users);
-
-  realHosts =
-    aspect:
-    lib.filterAttrs (name: _: config.flake.nixosConfigurations ? ${name}) (config.hostsWith aspect);
+  guarded = lib.filter (v: v.allowedGroups != [ ]);
 
   usersType = types.attrsOf (
     types.submodule (
@@ -61,6 +59,8 @@ let
         }
       ];
     }).config.users;
+
+  arrApiBypass = (import ./_arr.nix { inherit den; }).apiBypass;
 
   autheliaOf = name: config.flake.nixosConfigurations.${name}.config.services.authelia.instances.main;
 in
@@ -113,24 +113,58 @@ in
       }
     ];
 
+    # Every person signs in, then each guarded site sends a visitor without a
+    # session to the portal, admits its first member and refuses the first
+    # person outside its groups.
     installChecks =
-      { host, ... }:
+      { config, host, ... }:
       let
         inherit (host.settings.system.networking.domains) public;
+        inherit (host.settings.services.authelia) users;
         portalName = "${portal}.${public}";
-        status = "curl -sk -o /dev/null -w '%{http_code}' --resolve ${portalName}:443:127.0.0.1";
+        curl =
+          serverName: format: "curl -sk -o /dev/null -w '${format}' --resolve ${serverName}:443:127.0.0.1";
+        status = serverName: curl serverName "%{http_code}";
+        jar = id: "/tmp/authelia-${id}.cookies";
+        call = method: command: "machine.${method}(${builtins.toJSON command})";
         # The harness gives every account the password `test`.
-        signIn = builtins.toJSON {
-          username = lib.head (adminsOf host.settings.services.authelia.users);
-          password = "test";
-          keepMeLoggedIn = false;
-        };
+        signIn =
+          id:
+          call "succeed" ''[ "$(${status portalName} -c ${jar id} -H 'Content-Type: application/json' -d ${
+            lib.escapeShellArg (
+              builtins.toJSON {
+                username = id;
+                password = "test";
+                keepMeLoggedIn = false;
+              }
+            )
+          } https://${portalName}/api/firstfactor)" = 200 ]'';
+        checksFor =
+          vhost:
+          let
+            inherit (config.services.nginx.virtualHosts.${vhost.name}) serverName;
+            url = "https://${serverName}/";
+            admitted = id: lib.any (g: lib.elem g vhost.allowedGroups) users.${id}.groups;
+            member = lib.findFirst admitted null (lib.attrNames users);
+            outsider = lib.findFirst (id: !admitted id) null (lib.attrNames users);
+          in
+          [
+            (call "succeed" ''[[ "$(${curl serverName "%{http_code} %{redirect_url}"} ${url})" == "302 https://${portalName}/"* ]]'')
+          ]
+          # The backend may still be starting.
+          ++ lib.optional (member != null) (
+            call "wait_until_succeeds" ''[ "$(${status serverName} -b ${jar member} ${url})" = 200 ]''
+          )
+          ++ lib.optional (outsider != null) (
+            call "succeed" ''[ "$(${status serverName} -b ${jar outsider} ${url})" = 403 ]''
+          );
       in
       [
         ''machine.wait_for_unit("${user}.service")''
-        "machine.wait_until_succeeds(${builtins.toJSON ''[ "$(${status} https://${portalName}/api/health)" = 200 ]''})"
-        "machine.succeed(${builtins.toJSON ''[ "$(${status} -H 'Content-Type: application/json' -d ${lib.escapeShellArg signIn} https://${portalName}/api/firstfactor)" = 200 ]''})"
-      ];
+        (call "wait_until_succeeds" ''[ "$(${status portalName} https://${portalName}/api/health)" = 200 ]'')
+      ]
+      ++ map signIn (lib.attrNames users)
+      ++ lib.concatMap checksFor (guarded config.ingress.vhosts);
 
     nixos =
       {
@@ -143,6 +177,39 @@ in
         inherit (host.settings.services.authelia) users smtp;
         inherit (host.settings.system.networking.domains) public;
         passwordOf = id: "authelia-user-${id}-password";
+        protected = guarded config.ingress.vhosts;
+
+        rulesFor =
+          vhost:
+          let
+            domain = [ config.services.nginx.virtualHosts.${vhost.name}.serverName ];
+          in
+          lib.optional (vhost.authBypass != [ ]) {
+            inherit domain;
+            policy = "bypass";
+            resources = vhost.authBypass;
+          }
+          ++ [
+            {
+              inherit domain;
+              policy = "one_factor";
+              subject = map (g: "group:${g}") vhost.allowedGroups;
+            }
+          ];
+
+        # Only the auth subrequest's 401 becomes a redirect: without
+        # proxy_intercept_errors the app's own 401s, as on a bypassed path,
+        # reach the client unchanged.
+        checkSignIn = ''
+          auth_request ${authz};
+          auth_request_set $authelia_user $upstream_http_remote_user;
+          auth_request_set $authelia_groups $upstream_http_remote_groups;
+          auth_request_set $authelia_email $upstream_http_remote_email;
+          proxy_set_header Remote-User $authelia_user;
+          proxy_set_header Remote-Groups $authelia_groups;
+          proxy_set_header Remote-Email $authelia_email;
+          error_page 401 =302 https://${portal}.${public}/?rd=$scheme://$http_host$request_uri;
+        '';
       in
       {
         assertions = [ (unknownPeople users) ];
@@ -204,7 +271,8 @@ in
                   domain = [ "enrol.${portal}.${public}" ];
                   policy = "two_factor";
                 }
-              ];
+              ]
+              ++ lib.concatMap rulesFor protected;
             };
             session.cookies = [
               {
@@ -229,6 +297,33 @@ in
             };
           };
         };
+
+        services.nginx.virtualHosts = lib.listToAttrs (
+          map (
+            vhost:
+            lib.nameValuePair vhost.name {
+              locations =
+                lib.genAttrs ([ "/" ] ++ lib.attrNames vhost.locations) (_: {
+                  extraConfig = checkSignIn;
+                })
+                // {
+                  ${authz} = {
+                    proxyPass = "http://127.0.0.1:${toString port}/api/authz/auth-request";
+                    # The URL is sent raw; Authelia cleans its path before
+                    # matching, so `..` can't walk a request into a bypass.
+                    extraConfig = ''
+                      internal;
+                      proxy_pass_request_body off;
+                      proxy_set_header Content-Length "";
+                      proxy_set_header X-Original-Method $request_method;
+                      proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
+                      proxy_set_header X-Forwarded-For $remote_addr;
+                    '';
+                  };
+                };
+            }
+          ) protected
+        );
 
         # Made on the host rather than kept in sops: only Authelia reads them,
         # and the install test's `test` values could not pass its length and
@@ -392,6 +487,21 @@ in
             smtpPassword = true;
           };
         };
+
+    # Authelia matches the cleaned path and query against the whole pattern.
+    arr-bypass-regex = {
+      expr = lib.genAttrs [ "/api" "/api/v3/series" "/api?apikey=x" "/initialize.json" "/apifoo" "/" ] (
+        path: builtins.match arrApiBypass path != null
+      );
+      expected = {
+        "/api" = true;
+        "/api/v3/series" = true;
+        "/api?apikey=x" = true;
+        "/initialize.json" = false;
+        "/apifoo" = false;
+        "/" = false;
+      };
+    };
 
     authelia-unknown-person = {
       expr = {

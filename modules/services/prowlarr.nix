@@ -7,6 +7,7 @@ in
     name = "prowlarr";
     title = "Prowlarr";
     inherit port;
+    apiVersion = "v1";
     # Upstream runs prowlarr as a dynamic user, so its state lives under the
     # private directory, which systemd keeps at 0700.
     dataDir = "/var/lib/private/prowlarr";

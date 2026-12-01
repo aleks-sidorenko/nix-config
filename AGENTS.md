@@ -80,7 +80,7 @@ without breaking another.
 | Data many aspects contribute and one collects | quirk | `den.quirks.<name>` beside the collecting aspect; values may be `{ host, ... }:` or `{ config, ... }:`; the ones in use follow |
 | State kept across reboots | `persist` quirk | `persist.directories` / `persist.files` in the aspect |
 | Throwaway state the guard must accept | `persist` quirk | `persist.ignore` in the aspect |
-| A service nginx proxies to | `vhosts` quirk | `vhosts = [ { name; port; … } ];` in the aspect; served at `<name>.<public>`, the `system.networking.domains.public` setting (`modules/system/networking/default.nix`) |
+| A service nginx proxies to | `vhosts` quirk | `vhosts = [ { name; port; … } ];` in the aspect; served at `<name>.<public>`, the `system.networking.domains.public` setting (`modules/system/networking/default.nix`). `allowedGroups` (groups from `modules/services/_sso.nix`) puts it behind sign-in, and the aspect includes `services.authelia`; `authBypass` lists path regexes that skip it |
 | A public DNS name for a service | `published-names` quirk | FQDNs in the aspect; the `dns` stack points them at the host's tailnet address on deployed hosts (`modules/infra/dns.nix`) |
 | A host's fixed LAN address and MAC | setting | `settings.system.networking.lan = { address; mac; };` on the host (`modules/system/networking/lan.nix`); any deployed host setting it gets a lease automatically (`system.networking.lan` contributes `lan-leases` to the `router` stack) (static DHCP lease, split-horizon records) |
 | Offsite backup paths or excludes | `backup` quirk | `backup = { paths; exclude; };` in the aspect (`modules/services/restic.nix`) |
@@ -163,7 +163,10 @@ Stage new files (`git add`) before `just check`.
    state: `persist.ignore = [ … ];`. Every non-empty entry under `/var/lib` or
    `/var/cache` the service writes must be one or the other.
    A proxied service: `vhosts = [ { name = "…"; port = …; } ];` (optional
-   `requiresProxyAuth`, `proxyWebsockets`, `clientMaxBodySize`, `locations`).
+   `allowedGroups`, `authBypass`, `proxyWebsockets`, `clientMaxBodySize`,
+   `locations`). A site with `allowedGroups` admits only signed-in members
+   of those groups; its aspect includes `services.authelia`, or the host
+   fails to build.
    Offsite backup: `backup = { paths = [ … ]; exclude = [ … ]; };`, or
    `backup = { host, ... }: { … };` when it depends on the host (a quirk value
    may be a function den calls per host; see `modules/services/calibre-web.nix`),

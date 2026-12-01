@@ -135,7 +135,7 @@ Data that many aspects contribute and one collects travels as quirks:
 | Quirk | Contributed by | Collected by | Becomes |
 | --- | --- | --- | --- |
 | `persist` | every aspect with state | `storage.impermanence` | `environment.persistence`, and the guard's list of accepted paths |
-| `vhosts` | each proxied service | `services.nginx` | one virtual host per entry at `<name>.<domain>` |
+| `vhosts` | each proxied service | `services.nginx`, which hands them with defaults to `services.authelia` (`ingress.vhosts`) | one virtual host per entry at `<name>.<domain>`; for one with `allowedGroups`, an `auth_request` to Authelia and its access rules |
 | `backup` | jellyfin (excludes its cache), calibre-web (adds the book library) | `services.restic` | extra backup paths and excludes |
 | `lan-leases` | every deployed host that sets `system.networking.lan.address`, from `system.networking.lan` | the `router` stack | a static DHCP lease per host, and the address its published names answer with on the LAN |
 | `installChecks` | most aspects; nginx derives its own from the rendered vhosts | `storage.disko` | the install test's checks |

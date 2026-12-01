@@ -173,9 +173,38 @@ in
       "_"
     ];
     server-parity-firewall = same [ "firewall" ];
-    server-has-htpasswd = {
-      expr = s.sops.secrets ? service-ingress-htpasswd;
+    server-has-sso = {
+      expr = s.services.authelia.instances.main.enable;
       expected = true;
+    };
+    server-authelia-rules-from-vhosts = {
+      expr =
+        let
+          inherit (s.services.authelia.instances.main.settings.access_control) rules;
+          rulesOf = name: lib.filter (r: r.domain == [ "${name}.home.sidorenko.me" ]) rules;
+        in
+        lib.genAttrs [ "sonarr" "qbittorrent" "minidlna" "jellyfin" ] rulesOf;
+      expected =
+        let
+          admitAdmins = name: {
+            domain = [ "${name}.home.sidorenko.me" ];
+            policy = "one_factor";
+            subject = [ "group:admins" ];
+          };
+        in
+        {
+          sonarr = [
+            {
+              domain = [ "sonarr.home.sidorenko.me" ];
+              policy = "bypass";
+              resources = [ "^/api([/?].*)?$" ];
+            }
+            (admitAdmins "sonarr")
+          ];
+          qbittorrent = [ (admitAdmins "qbittorrent") ];
+          minidlna = [ (admitAdmins "minidlna") ];
+          jellyfin = [ ];
+        };
     };
     server-authelia-users = {
       expr = builtins.fromJSON s.sops.templates."authelia-users.yml".content;
@@ -216,8 +245,10 @@ in
       expected = true;
     };
     server-qbittorrent-vhost-auth = {
-      expr = s.services.nginx.virtualHosts.qbittorrent.basicAuthFile;
-      expected = s.sops.secrets.service-ingress-htpasswd.path;
+      expr =
+        lib.hasInfix "auth_request /internal/authelia/authz;"
+          s.services.nginx.virtualHosts.qbittorrent.locations."/".extraConfig;
+      expected = true;
     };
     server-parity-jellyfin-user = same [
       "users"
@@ -385,7 +416,8 @@ in
     server-secrets-match-master = {
       expr = lib.sort lib.lessThan (parityOf s).secrets;
       # The certificate's DNS token and the sign-in portal's secrets are new
-      # since the snowfall tree.
+      # since the snowfall tree; the fixture drops the ingress htpasswd, which
+      # forward auth replaced.
       expected = lib.sort lib.lessThan (
         master.secrets
         ++ [

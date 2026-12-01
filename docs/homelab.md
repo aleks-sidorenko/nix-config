@@ -6,16 +6,16 @@ test guest; CI install-tests it in place of `server`.
 
 ## Services
 
-| Service | Aspect | Site | Port | Proxy auth | State |
+| Service | Aspect | Site | Port | Access | State |
 | --- | --- | --- | --- | --- | --- |
-| Authelia (sign-in portal) | `services.authelia` | `auth` | 9091 | no, own login | `/var/lib/authelia-main` |
-| Jellyfin (media server) | `services.jellyfin` | `jellyfin` | 8096 | no, own login | `/var/lib/jellyfin` |
-| Sonarr (series) | `services.sonarr` | `sonarr` | 8989 | yes | `/var/lib/sonarr` |
-| Radarr (movies) | `services.radarr` | `radarr` | 7878 | yes | `/var/lib/radarr` |
-| Prowlarr (indexers) | `services.prowlarr` | `prowlarr` | 9696 | yes | `/var/lib/private/prowlarr` |
-| qBittorrent | `services.qbittorrent` | `qbittorrent` | 8080 | yes | `/var/lib/qbittorrent` |
-| Calibre-Web (books) | `services.calibre-web` | `calibre` | 8083 | no, own login | `/var/lib/calibre-web` |
-| MiniDLNA | `services.minidlna` | `minidlna` | 8200 | yes | `/var/cache/minidlna` |
+| Authelia (sign-in portal) | `services.authelia` | `auth` | 9091 | own login | `/var/lib/authelia-main` |
+| Jellyfin (media server) | `services.jellyfin` | `jellyfin` | 8096 | own login | `/var/lib/jellyfin` |
+| Sonarr (series) | `services.sonarr` | `sonarr` | 8989 | `admins` | `/var/lib/sonarr` |
+| Radarr (movies) | `services.radarr` | `radarr` | 7878 | `admins` | `/var/lib/radarr` |
+| Prowlarr (indexers) | `services.prowlarr` | `prowlarr` | 9696 | `admins` | `/var/lib/private/prowlarr` |
+| qBittorrent | `services.qbittorrent` | `qbittorrent` | 8080 | `admins` | `/var/lib/qbittorrent` |
+| Calibre-Web (books) | `services.calibre-web` | `calibre` | 8083 | own login | `/var/lib/calibre-web` |
+| MiniDLNA | `services.minidlna` | `minidlna` | 8200 | `admins` | `/var/cache/minidlna` |
 | FlareSolverr | `services.flaresolverr` | none | 8191, loopback only | — | none |
 | Recyclarr | `services.recyclarr` | none | — | — | `/var/lib/recyclarr` |
 | Minecraft | `services.minecraft-server` | none | 25565 | — | `/var/lib/minecraft` |
@@ -60,10 +60,28 @@ reachable. Every site is HTTPS under one wildcard certificate for
 (`service-ingress-acme-token`, a Cloudflare token); plain HTTP redirects. An
 unknown name is refused on both ports: 444 on 80, a failed handshake on 443.
 
-Sites marked "proxy auth" need HTTP basic auth from the
-`service-ingress-htpasswd` secret: those apps trust every request that reaches
-them, on the LAN as on the tailnet. An unknown `Host` gets connection closed
-(444) instead of the first site.
+A site whose access names groups is behind forward auth: the apps behind it
+trust every request that reaches them, on the LAN as on the tailnet, so nginx
+asks Authelia about each request first (`auth_request`). Without a session
+the browser is sent to the portal at `auth.home.sidorenko.me`, which signs
+in once for every site: its session cookie is set on `home.sidorenko.me`.
+A member of none of the site's groups gets 403. The app receives the person
+as `Remote-User`, `Remote-Groups` and `Remote-Email`. The vhost's `allowedGroups`
+(in the `vhosts` quirk) is the single source for both nginx's check and
+Authelia's rule, and its `authBypass` paths skip sign-in: Sonarr, Radarr and
+Prowlarr let `/api` through, where the app checks its own API key, so mobile
+clients keep working; `/initialize.json`, which hands out that key, stays
+behind sign-in. Jellyfin and Calibre-Web keep their own logins.
+
+Authelia's one-time codes go out through the `services.authelia.smtp`
+account; the install test writes them to a file instead. Its keys live in
+`/var/lib/authelia-main/keys` (see Authelia above). Before `server` deploys,
+the owner supplies the family's display names and emails
+(`identities/<id>/profile.json`), the SMTP address and sender (placeholders in
+`modules/hosts/home-servers.nix`) and `service-authelia-smtp-password`, and
+checks every `user-<id>-password` is a `$6$` hash (`mkpasswd -m sha-512`).
+After the deploy works, `service-ingress-htpasswd` can leave
+`secrets/nixos.yaml`; nothing reads it.
 
 The records are the `dns` stack (`modules/infra/dns.nix`,
 `just infra-apply dns`), in the `sidorenko.me` zone beside the static site's

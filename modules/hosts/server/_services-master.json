@@ -121,7 +121,6 @@
     }
   },
   "secrets": [
-    "service-ingress-htpasswd",
     "service-prowlarr-api-key",
     "service-qbittorrent-alexander-password",
     "service-radarr-api-key",

@@ -1,5 +1,6 @@
 { den, lib, ... }:
 let
+  sso = import ./_sso.nix;
   webPort = 8080;
   torrentPort = 17348;
   uploadSpeedLimit = 200;
@@ -13,6 +14,7 @@ in
     includes = [
       den.aspects.services.media
       den.aspects.security.sops
+      den.aspects.services.authelia
     ];
     persist.directories = [ dataDir ];
     installChecks = [ ''machine.wait_for_unit("qbittorrent.service")'' ];
@@ -21,7 +23,8 @@ in
       {
         name = "qbittorrent";
         port = webPort;
-        requiresProxyAuth = true;
+        # No client of ours reaches its API, so nothing bypasses sign-in.
+        allowedGroups = [ sso.admins ];
       }
     ];
 
@@ -125,7 +128,7 @@ in
             General\Locale=en
             MailNotification\req_auth=true
             WebUI\Address=127.0.0.1
-            # Authentication belongs to the proxy (see requiresProxyAuth on the
+            # Authentication belongs to the proxy (see allowedGroups on the
             # vhost), so loopback, where every proxied request comes from, is
             # exempt, and so are the on-host clients that drive the API. The cost
             # is that this app's own logs and bans see the proxy, not the peer.

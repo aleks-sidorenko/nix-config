@@ -1,11 +1,17 @@
 # What sonarr, radarr and prowlarr share.
 { den }:
 let
+  sso = import ./_sso.nix;
+
+  # The app checks its API key on these itself; mobile clients sign in with it.
+  apiBypass = "^/api([/?].*)?$";
+
   vhost = name: port: {
     inherit name port;
     # config.xml sets External authentication: the app authenticates nobody
     # and serves its API key to whoever asks.
-    requiresProxyAuth = true;
+    allowedGroups = [ sso.admins ];
+    authBypass = [ apiBypass ];
   };
 
   # An API key secret and a config.xml rendered from it, installed before each
@@ -75,6 +81,7 @@ let
       title,
       port,
       dataDir,
+      apiVersion,
       checks ? [ ],
       nixos,
     }:
@@ -82,9 +89,25 @@ let
       includes = [
         den.aspects.services.media
         den.aspects.security.sops
+        den.aspects.services.authelia
       ];
       persist.directories = [ dataDir ];
-      installChecks = [ ''machine.wait_for_unit("${name}.service")'' ] ++ checks;
+      # The page that hands out the API key stays behind sign-in; the API
+      # reaches the app, which refuses a request without the key.
+      installChecks =
+        { config, ... }:
+        let
+          inherit (config.services.nginx.virtualHosts.${name}) serverName;
+          statusIs =
+            code: path:
+            "machine.wait_until_succeeds(${builtins.toJSON ''[ "$(curl -sk -o /dev/null -w '%{http_code}' --resolve ${serverName}:443:127.0.0.1 https://${serverName}${path})" = ${toString code} ]''})";
+        in
+        [
+          ''machine.wait_for_unit("${name}.service")''
+          (statusIs 302 "/initialize.json")
+          (statusIs 401 "/api/${apiVersion}/system/status")
+        ]
+        ++ checks;
       vhosts = [ (vhost name port) ];
       nixos =
         { host, ... }:
@@ -108,7 +131,7 @@ let
     };
 in
 {
-  inherit aspect;
+  inherit aspect apiBypass;
 
   # sonarr and radarr, each managing one media category.
   manager =
@@ -128,6 +151,7 @@ in
         port
         dataDir
         ;
+      apiVersion = "v3";
       nixos =
         media:
         { pkgs, ... }:
