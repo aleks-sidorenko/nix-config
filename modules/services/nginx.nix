@@ -120,9 +120,13 @@ in
           certs.${public} = {
             extraDomainNames = [ "*.${public}" ];
             dnsProvider = "cloudflare";
-            # The LAN resolver answers the zone itself (split-horizon), so the
-            # propagation check would never see the challenge record.
-            dnsResolver = "1.1.1.1:53";
+            # A fixed wait instead of lego's propagation checks: they query over
+            # UDP from the host, and uplinks that intercept port 53 answer from a
+            # resolver that has cached the challenge name's NXDOMAIN.
+            extraLegoFlags = [
+              "--dns.propagation-wait"
+              "60s"
+            ];
             credentialFiles.CF_DNS_API_TOKEN_FILE = config.sops.secrets."service-ingress-acme-token".path;
             inherit (config.services.nginx) group;
           };
@@ -245,7 +249,7 @@ in
             cert = c.security.acme.certs.${public};
           in
           {
-            inherit (cert) dnsProvider dnsResolver;
+            inherit (cert) dnsProvider extraLegoFlags;
             wildcard = cert.extraDomainNames == [ "*.${public}" ];
             token = cert.credentialFiles ? CF_DNS_API_TOKEN_FILE;
             readableByNginx = cert.group == c.services.nginx.group;
@@ -253,7 +257,10 @@ in
         )
         {
           dnsProvider = "cloudflare";
-          dnsResolver = "1.1.1.1:53";
+          extraLegoFlags = [
+            "--dns.propagation-wait"
+            "60s"
+          ];
           wildcard = true;
           token = true;
           readableByNginx = true;
