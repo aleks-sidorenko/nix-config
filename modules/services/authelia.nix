@@ -64,6 +64,8 @@ let
   autheliaOf = name: config.flake.nixosConfigurations.${name}.config.services.authelia.instances.main;
 in
 {
+  den.quirks.sso-clients.description = "Apps that sign in through `services.authelia` over OpenID Connect: each an Authelia client without `client_secret`, plus `secretKey`, the sops key holding its secret: { client_id; client_name; secretKey; redirect_uris; scopes; authorization_policy; … }.";
+
   den.aspects.services.authelia = {
     includes = [
       den.aspects.security.sops
@@ -164,12 +166,14 @@ in
         config,
         host,
         pkgs,
+        sso-clients,
         ...
       }:
       let
         inherit (host.settings.services.authelia) users smtp;
         inherit (host.settings.system.networking.domains) public;
         passwordOf = id: "authelia-user-${id}-password";
+        clientSecretOf = client: "authelia-sso-client-${client.client_id}";
         protected = guarded config.ingress.vhosts;
 
         rulesFor =
@@ -226,7 +230,16 @@ in
           ) users
           // {
             "service-authelia-smtp-password".owner = user;
-          };
+          }
+          // lib.listToAttrs (
+            map (
+              client:
+              lib.nameValuePair (clientSecretOf client) {
+                key = client.secretKey;
+                owner = user;
+              }
+            ) sso-clients
+          );
 
         # JSON is YAML, and keeps each substituted hash a quoted string.
         sops.templates."authelia-users.yml" = {
@@ -247,6 +260,11 @@ in
             jwtSecretFile = "${keysDir}/jwt";
             sessionSecretFile = "${keysDir}/session";
             storageEncryptionKeyFile = "${keysDir}/storage";
+          }
+          # With these set, Authelia refuses to start without a client.
+          // lib.optionalAttrs (sso-clients != [ ]) {
+            oidcIssuerPrivateKeyFile = "${keysDir}/oidc.pem";
+            oidcHmacSecretFile = "${keysDir}/oidc-hmac";
           };
           environmentVariables.AUTHELIA_NOTIFIER_SMTP_PASSWORD_FILE =
             config.sops.secrets."service-authelia-smtp-password".path;
@@ -304,6 +322,19 @@ in
               # A passkey that verified its user counts as both factors.
               experimental_enable_passkey_uv_two_factors = true;
             };
+          }
+          // lib.optionalAttrs (sso-clients != [ ]) {
+            # The issuer key turns on the template filter, which reads each
+            # secret at start; an unhashed secret must be marked as one.
+            identity_providers.oidc.clients = map (
+              client:
+              removeAttrs client [ "secretKey" ]
+              // {
+                client_secret = ''$plaintext''${{ secret "${
+                  config.sops.secrets.${clientSecretOf client}.path
+                }" }}'';
+              }
+            ) sso-clients;
           };
         };
 

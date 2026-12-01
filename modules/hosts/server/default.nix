@@ -225,6 +225,32 @@ in
           };
         };
     };
+    authelia-oidc-clients = {
+      expr =
+        let
+          main = s.services.authelia.instances.main;
+          inherit (main.settings.identity_providers.oidc) clients;
+        in
+        {
+          clients = map (c: { inherit (c) client_id redirect_uris; }) clients;
+          secret =
+            map (c: c.client_secret) clients == [
+              ''$plaintext''${{ secret "${s.sops.secrets.authelia-sso-client-jellyfin.path}" }}''
+            ];
+          inherit (main.secrets) oidcIssuerPrivateKeyFile oidcHmacSecretFile;
+        };
+      expected = {
+        clients = [
+          {
+            client_id = "jellyfin";
+            redirect_uris = [ "https://jellyfin.home.sidorenko.me/sso/OID/redirect/authelia" ];
+          }
+        ];
+        secret = true;
+        oidcIssuerPrivateKeyFile = "/var/lib/authelia-main/keys/oidc.pem";
+        oidcHmacSecretFile = "/var/lib/authelia-main/keys/oidc-hmac";
+      };
+    };
     server-parity-primary-groups = same [ "primaryGroups" ];
     # Losing these wipes saved connections on reboot and the box drops off the LAN.
     server-persists-network = persistsAll [
@@ -419,9 +445,9 @@ in
     };
     server-secrets-match-master = {
       expr = lib.sort lib.lessThan (parityOf s).secrets;
-      # The certificate's DNS token and the sign-in portal's secrets are new
-      # since the snowfall tree; the fixture drops the ingress htpasswd, which
-      # forward auth replaced.
+      # The certificate's DNS token, the sign-in portal's secrets and
+      # Jellyfin's client secret are new since the snowfall tree; the fixture
+      # drops the ingress htpasswd, which forward auth replaced.
       expected = lib.sort lib.lessThan (
         master.secrets
         ++ [
@@ -430,6 +456,8 @@ in
           "authelia-user-alexander-password"
           "authelia-user-dima-password"
           "authelia-user-ruslana-password"
+          "authelia-sso-client-jellyfin"
+          "service-jellyfin-sso-client-secret"
         ]
       );
     };

@@ -81,6 +81,7 @@ without breaking another.
 | State kept across reboots | `persist` quirk | `persist.directories` / `persist.files` in the aspect |
 | Throwaway state the guard must accept | `persist` quirk | `persist.ignore` in the aspect |
 | A service nginx proxies to | `vhosts` quirk | `vhosts = [ { name; port; … } ];` in the aspect; served at `<name>.<public>`, the `system.networking.domains.public` setting (`modules/system/networking/default.nix`). `allowedGroups` (groups from `modules/services/_sso.nix`) puts it behind sign-in, and the aspect includes `services.authelia`; `authBypass` lists path regexes that skip it |
+| An app signing in through the portal over OpenID Connect | `sso-clients` quirk | an Authelia client in the aspect, its secret as `secretKey` (a sops key), and the aspect includes `services.authelia` (`modules/services/jellyfin.nix`) |
 | A public DNS name for a service | `published-names` quirk | FQDNs in the aspect; the `dns` stack points them at the host's tailnet address on deployed hosts (`modules/infra/dns.nix`) |
 | A host's fixed LAN address and MAC | setting | `settings.system.networking.lan = { address; mac; };` on the host (`modules/system/networking/lan.nix`); any deployed host setting it gets a lease automatically (`system.networking.lan` contributes `lan-leases` to the `router` stack) (static DHCP lease, split-horizon records) |
 | Offsite backup paths or excludes | `backup` quirk | `backup = { paths; exclude; };` in the aspect (`modules/services/restic.nix`) |
@@ -138,7 +139,7 @@ it, never write the path.
   anything starting `__`, `settings`, `stack`, any class (`nixos darwin
   homeManager os user hjem maid wsl terranix`), any quirk
   (`persist installChecks vhosts backup tailnet-tags
-  published-names lan-leases`). Declaring a new
+  published-names lan-leases sso-clients`). Declaring a new
   quirk or class reserves its name too.
 - Include named aspects (`den.aspects.system.nix`), never inline modules in
   `includes`.

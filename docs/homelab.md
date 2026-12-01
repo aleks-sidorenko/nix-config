@@ -9,7 +9,7 @@ test guest; CI install-tests it in place of `server`.
 | Service | Aspect | Site | Port | Access | State |
 | --- | --- | --- | --- | --- | --- |
 | Authelia (sign-in portal) | `services.authelia` | `auth` | 9091 | own login | `/var/lib/authelia-main` |
-| Jellyfin (media server) | `services.jellyfin` | `jellyfin` | 8096 | own login | `/var/lib/jellyfin` |
+| Jellyfin (media server) | `services.jellyfin` | `jellyfin` | 8096 | own login, SSO for `admins`, `family` | `/var/lib/jellyfin` |
 | Sonarr (series) | `services.sonarr` | `sonarr` | 8989 | `admins` | `/var/lib/sonarr` |
 | Radarr (movies) | `services.radarr` | `radarr` | 7878 | `admins` | `/var/lib/radarr` |
 | Prowlarr (indexers) | `services.prowlarr` | `prowlarr` | 9696 | `admins` | `/var/lib/private/prowlarr` |
@@ -30,6 +30,15 @@ test guest; CI install-tests it in place of `server`.
   and OIDC keys are generated on first start under
   `/var/lib/authelia-main/keys`; the storage key decrypts the enrolled
   devices, so it is backed up with the DB.
+- **Jellyfin** signs people in through Authelia over OpenID Connect with
+  the SSO plugin (`packages/jellyfin-plugin-sso`, linked into its plugin
+  directory at every start). The plugin's config and the login page's
+  "Sign in with SSO" button (branding) are rendered from nix at every
+  start, so dashboard edits to either are lost. `admins` become Jellyfin
+  administrators, `family` ordinary users with every library; an existing
+  account of the same name is taken over, a missing one created. The client
+  secret is `service-jellyfin-sso-client-secret` (`openssl rand -hex 32`),
+  read by both Authelia and Jellyfin.
 - **Sonarr and Radarr** import finished downloads by hardlink, so downloads
   and the library share `/data`. Their API keys come from SOPS
   (`service-<app>-api-key`) and are rendered into each app's `config.xml`.
@@ -53,6 +62,18 @@ test guest; CI install-tests it in place of `server`.
   in `modules/hosts/home-servers.nix`; gamerules apply through a datapack on
   world load. The heap is 2 GB.
 
+### Signing in to Jellyfin
+
+- Browsers and the official Android and iOS apps: "Sign in with SSO" on
+  the login page, then the portal.
+- TVs and other clients that can't open the portal: Quick Connect (on by
+  default). Choose Quick Connect on the TV, then enter its code in a
+  signed-in browser or phone under the profile's Quick Connect page.
+- Swiftfin and other clients without Quick Connect are not supported.
+- A fresh install (a rebuilt `server`, `server-vm`) starts in Jellyfin's
+  first-run wizard, which stays a one-time manual step: create the admin
+  account under the owner's identity id, so SSO takes it over.
+
 ## Ingress
 
 nginx serves each proxied service at `<site>.home.sidorenko.me`, the nginx
@@ -75,14 +96,16 @@ as `Remote-User`, `Remote-Groups` and `Remote-Email`. The vhost's `allowedGroups
 Authelia's rule, and its `authBypass` paths skip sign-in: Sonarr, Radarr and
 Prowlarr let `/api` through, where the app checks its own API key, so mobile
 clients keep working; `/initialize.json`, which hands out that key, stays
-behind sign-in. Jellyfin keeps its own login.
+behind sign-in. Jellyfin is never behind forward auth, which would break
+its apps; it signs in through the portal itself (see Jellyfin above).
 
 Authelia's one-time codes go out through the `services.authelia.smtp`
 account; the install test writes them to a file instead. Its keys live in
 `/var/lib/authelia-main/keys` (see Authelia above). Before `server` deploys,
 the owner supplies the family's display names and emails
 (`identities/<id>/profile.json`), the SMTP address and sender (placeholders in
-`modules/hosts/home-servers.nix`) and `service-authelia-smtp-password`, and
+`modules/hosts/home-servers.nix`), `service-authelia-smtp-password` and
+`service-jellyfin-sso-client-secret`, and
 checks every `user-<id>-password` is a `$6$` hash (`mkpasswd -m sha-512`).
 After the deploy works, `service-ingress-htpasswd` can leave
 `secrets/nixos.yaml`; nothing reads it.
