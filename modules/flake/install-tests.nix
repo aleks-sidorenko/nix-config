@@ -24,7 +24,10 @@ let
 
   systemOf = name: config.flake.nixosConfigurations.${name};
 
-  testSecretNames = name: lib.attrNames (systemOf name).config.sops.secrets;
+  # sops reads by key, and several secrets may share one.
+  secretKeys = secrets: lib.unique (map (s: s.key) (lib.attrValues secrets));
+
+  testSecretNames = name: secretKeys (systemOf name).config.sops.secrets;
 
   # The host's own key can't exist in the VM, so the test brings a throwaway
   # key and a secrets file encrypted to it, both generated at build time.
@@ -299,7 +302,17 @@ in
       };
       test-secrets-cover-host = {
         expr = testSecretNames "base-vm";
-        expected = lib.attrNames (installedSystem den.hosts.x86_64-linux.base-vm).config.sops.secrets;
+        expected = secretKeys (installedSystem den.hosts.x86_64-linux.base-vm).config.sops.secrets;
+      };
+      test-secrets-follow-keys = {
+        expr = secretKeys {
+          alias.key = "user-x-password";
+          plain.key = "plain";
+        };
+        expected = [
+          "user-x-password"
+          "plain"
+        ];
       };
     };
   };
