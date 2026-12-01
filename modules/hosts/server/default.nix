@@ -225,7 +225,7 @@ in
           };
         };
     };
-    authelia-oidc-clients = {
+    server-authelia-oidc-clients = {
       expr =
         let
           main = s.services.authelia.instances.main;
@@ -458,10 +458,10 @@ in
     server-secrets-match-master = {
       expr = lib.sort lib.lessThan (parityOf s).secrets;
       # The certificate's DNS token, the sign-in portal's secrets and
-      # Jellyfin's client secret are new since the snowfall tree; the fixture
-      # drops the ingress htpasswd, which forward auth replaced.
+      # Jellyfin's client secret are new since the snowfall tree; the ingress
+      # htpasswd is gone, which forward auth replaced.
       expected = lib.sort lib.lessThan (
-        master.secrets
+        lib.remove "service-ingress-htpasswd" master.secrets
         ++ [
           "service-ingress-acme-token"
           "service-authelia-smtp-password"
