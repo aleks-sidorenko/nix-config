@@ -146,6 +146,13 @@ already-managed resource is a no-op.
 
 ## 5. A NixOS host
 
+A host that serves sites orders its certificate with a Cloudflare token. Once,
+in the Cloudflare dashboard, create a token with Zone → Zone → Read and
+Zone → DNS → Edit on `sidorenko.me` only (the client looks the zone up before
+writing the challenge record), and paste it as `service-ingress-acme-token` into
+`sops secrets/nixos.yaml`. It can edit every record in the zone, mail included:
+a compromised host can redirect the domain's mail.
+
 1. Define it ([AGENTS.md, A host](../AGENTS.md#a-host)). From the installer,
    capture what the config needs:
 

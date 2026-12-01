@@ -1,5 +1,14 @@
-{ den, lib, ... }:
+{
+  config,
+  den,
+  lib,
+  ...
+}:
 let
+  realHosts =
+    aspect:
+    lib.filterAttrs (name: _: config.flake.nixosConfigurations ? ${name}) (config.hostsWith aspect);
+
   withDefaults =
     vhost:
     {
@@ -16,7 +25,7 @@ let
   checkFor =
     serverName: requiresProxyAuth:
     let
-      status = "curl -s -o /dev/null -w '%{http_code}' -H 'Host: ${serverName}' http://127.0.0.1/";
+      status = "curl -sk -o /dev/null -w '%{http_code}' --resolve ${serverName}:443:127.0.0.1 https://${serverName}/";
       command =
         if requiresProxyAuth then
           ''[ "$(${status})" = 401 ]''
@@ -24,6 +33,15 @@ let
           ''c=$(${status}); [ "$c" -gt 0 ] && [ "$c" -lt 500 ]'';
     in
     "machine.wait_until_succeeds(${builtins.toJSON command})";
+
+  redirectCheckFor =
+    serverName:
+    "machine.succeed(${builtins.toJSON ''[ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: ${serverName}' http://127.0.0.1/)" = 301 ]''})";
+
+  # No certificate for a name nginx doesn't serve: the handshake itself fails
+  # (35), where serving another site's certificate would reach the 444 (52).
+  # Read in Python: the driver's shell stops at curl's failure before a test of $?.
+  rejectCheck = ''assert machine.execute("curl -sk --resolve unknown.invalid:443:127.0.0.1 https://unknown.invalid/")[0] == 35'';
 
   duplicateNames =
     vhosts: lib.attrNames (lib.filterAttrs (_: vs: lib.length vs > 1) (lib.groupBy (v: v.name) vhosts));
@@ -51,9 +69,17 @@ in
     # Read back from the rendered vhosts, so each check tests what nginx serves.
     installChecks =
       { config, ... }:
-      lib.mapAttrsToList (_: vhost: checkFor vhost.serverName (vhost.basicAuthFile != null)) (
-        served config
-      );
+      lib.concatLists (
+        lib.mapAttrsToList (_: vhost: [
+          (checkFor vhost.serverName (vhost.basicAuthFile != null))
+          (redirectCheckFor vhost.serverName)
+        ]) (served config)
+      )
+      ++ [ rejectCheck ];
+
+    # Reboots keep the certificate, so they never re-order against the
+    # issuer's rate limits.
+    persist.directories = [ "/var/lib/acme" ];
 
     nixos =
       {
@@ -66,6 +92,7 @@ in
       let
         published = map withDefaults vhosts;
         htpasswd = config.sops.secrets."service-ingress-htpasswd".path;
+        inherit (host.settings.system.networking.domains) public;
       in
       {
         # listToAttrs would keep one of two same-named vhosts and drop the other.
@@ -81,6 +108,28 @@ in
           owner = config.services.nginx.user;
           inherit (config.services.nginx) group;
           mode = "0400";
+        };
+
+        # Read by systemd's LoadCredential, so root-owned is enough.
+        sops.secrets."service-ingress-acme-token" = { };
+
+        # One wildcard over every site: the issuer never reaches the host, and
+        # the certificate log names no service.
+        security.acme = {
+          acceptTerms = true;
+          certs.${public} = {
+            extraDomainNames = [ "*.${public}" ];
+            dnsProvider = "cloudflare";
+            # A fixed wait instead of lego's propagation checks: they query over
+            # UDP from the host, and uplinks that intercept port 53 answer from a
+            # resolver that has cached the challenge name's NXDOMAIN.
+            extraLegoFlags = [
+              "--dns.propagation-wait"
+              "60s"
+            ];
+            credentialFiles.CF_DNS_API_TOKEN_FILE = config.sops.secrets."service-ingress-acme-token".path;
+            inherit (config.services.nginx) group;
+          };
         };
 
         services.nginx = {
@@ -102,7 +151,9 @@ in
                 vhost:
                 lib.nameValuePair vhost.name (
                   {
-                    serverName = "${vhost.name}.${host.settings.system.networking.domains.public}";
+                    serverName = "${vhost.name}.${public}";
+                    useACMEHost = public;
+                    forceSSL = true;
                     extraConfig = ''
                       client_max_body_size ${vhost.clientMaxBodySize};
                     '';
@@ -127,6 +178,7 @@ in
               # the connection without a response, so a stale name fails visibly.
               "_" = {
                 default = true;
+                rejectSSL = true;
                 extraConfig = "return 444;";
               };
             };
@@ -134,35 +186,123 @@ in
 
         # Split-horizon LAN DNS points the service names at this host's LAN
         # address, so the LAN reaches nginx directly and the ports are open on
-        # every interface. Proxy-auth sites rely on basic auth there too. 443
-        # is open before anything terminates TLS so an upgraded scheme is
-        # refused, not left waiting.
+        # every interface. Proxy-auth sites rely on basic auth there too; 80
+        # only redirects to 443.
         networking.firewall.allowedTCPPorts = [
           80
           443
         ];
 
-        installTest.extraConfig.environment.systemPackages = [ pkgs.curl ];
+        installTest.extraConfig = {
+          environment.systemPackages = [ pkgs.curl ];
+          # No network to order over; nginx serves the self-signed placeholder.
+          systemd.services."acme-order-renew-${public}".enable = lib.mkForce false;
+          systemd.timers."acme-renew-${public}".enable = lib.mkForce false;
+        };
       };
   };
 
-  evalTests.nginx-duplicate-vhosts = {
-    expr = duplicateNames [
-      { name = "a"; }
-      { name = "b"; }
-      { name = "a"; }
-    ];
-    expected = [ "a" ];
-  };
+  evalTests = {
+    nginx-duplicate-vhosts = {
+      expr = duplicateNames [
+        { name = "a"; }
+        { name = "b"; }
+        { name = "a"; }
+      ];
+      expected = [ "a" ];
+    };
 
-  evalTests.nginx-vhost-checks = {
-    expr = [
-      (checkFor "open.example.test" false)
-      (checkFor "guarded.example.test" true)
-    ];
-    expected = [
-      ''machine.wait_until_succeeds("c=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: open.example.test' http://127.0.0.1/); [ \"$c\" -gt 0 ] && [ \"$c\" -lt 500 ]")''
-      ''machine.wait_until_succeeds("[ \"$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: guarded.example.test' http://127.0.0.1/)\" = 401 ]")''
-    ];
+    nginx-vhost-checks = {
+      expr = [
+        (checkFor "open.example.test" false)
+        (checkFor "guarded.example.test" true)
+        (redirectCheckFor "open.example.test")
+        rejectCheck
+      ];
+      expected = [
+        ''machine.wait_until_succeeds("c=$(curl -sk -o /dev/null -w '%{http_code}' --resolve open.example.test:443:127.0.0.1 https://open.example.test/); [ \"$c\" -gt 0 ] && [ \"$c\" -lt 500 ]")''
+        ''machine.wait_until_succeeds("[ \"$(curl -sk -o /dev/null -w '%{http_code}' --resolve guarded.example.test:443:127.0.0.1 https://guarded.example.test/)\" = 401 ]")''
+        ''machine.succeed("[ \"$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: open.example.test' http://127.0.0.1/)\" = 301 ]")''
+        ''assert machine.execute("curl -sk --resolve unknown.invalid:443:127.0.0.1 https://unknown.invalid/")[0] == 35''
+      ];
+    };
+
+    nginx-serves-tls = config.perHost (realHosts den.aspects.services.nginx) (
+      name: host:
+      let
+        inherit (config.flake.nixosConfigurations.${name}.config.services.nginx) virtualHosts;
+        public = host.settings.system.networking.domains.public;
+      in
+      virtualHosts._.rejectSSL
+      && lib.all (v: v.forceSSL && v.useACMEHost == public) (
+        lib.attrValues (removeAttrs virtualHosts [ "_" ])
+      )
+    ) true;
+
+    nginx-wildcard-cert =
+      config.perHost (realHosts den.aspects.services.nginx)
+        (
+          name: host:
+          let
+            c = config.flake.nixosConfigurations.${name}.config;
+            public = host.settings.system.networking.domains.public;
+            cert = c.security.acme.certs.${public};
+          in
+          {
+            inherit (cert) dnsProvider extraLegoFlags;
+            wildcard = cert.extraDomainNames == [ "*.${public}" ];
+            token = cert.credentialFiles ? CF_DNS_API_TOKEN_FILE;
+            readableByNginx = cert.group == c.services.nginx.group;
+          }
+        )
+        {
+          dnsProvider = "cloudflare";
+          extraLegoFlags = [
+            "--dns.propagation-wait"
+            "60s"
+          ];
+          wildcard = true;
+          token = true;
+          readableByNginx = true;
+        };
+
+    nginx-persists-acme = config.perHost (realHosts den.aspects.services.nginx) (
+      name: host:
+      lib.elem "/var/lib/acme" (
+        map (d: d.dirPath)
+          config.flake.nixosConfigurations.${name}.config.environment.persistence.${host.settings.storage.impermanence.root}.directories
+      )
+    ) true;
+
+    install-never-orders-certs =
+      config.installTests.perTestedHost den.aspects.services.nginx
+        (
+          name: host:
+          let
+            ordering =
+              system:
+              let
+                public = host.settings.system.networking.domains.public;
+              in
+              {
+                order = system.config.systemd.services."acme-order-renew-${public}".enable;
+                renew = system.config.systemd.timers."acme-renew-${public}".enable;
+              };
+          in
+          {
+            installed = ordering (config.installTests.installedSystem host);
+            real = ordering config.flake.nixosConfigurations.${name};
+          }
+        )
+        {
+          installed = {
+            order = false;
+            renew = false;
+          };
+          real = {
+            order = true;
+            renew = true;
+          };
+        };
   };
 }

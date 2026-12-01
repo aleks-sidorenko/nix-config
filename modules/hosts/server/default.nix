@@ -355,13 +355,15 @@ in
     };
     server-secrets-match-master = {
       expr = lib.sort lib.lessThan (parityOf s).secrets;
-      expected = master.secrets;
+      # The certificate's DNS token is new since the snowfall tree.
+      expected = lib.sort lib.lessThan (master.secrets ++ [ "service-ingress-acme-token" ]);
     };
     # The live box's state, exactly: a missing path comes up empty after the first
     # reboot, an extra one is state the live box never had.
     server-persists-live-state = {
       expr = lib.sort lib.lessThan persisted;
       expected = lib.sort lib.lessThan [
+        "/var/lib/acme"
         "/var/lib/jellyfin"
         "/var/lib/minecraft"
         "/var/lib/sonarr"

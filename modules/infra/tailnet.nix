@@ -20,12 +20,8 @@ let
   # firewall says.
   serverPorts = [
     "22" # deploys and administration
-    "80" # the reverse proxy, the only web ingress
-    # 443 before anything terminates TLS, deliberately: a denied port is
-    # dropped here, so a browser that upgraded the scheme waits out its
-    # timeout, where reaching an unserved port gets an immediate reset.
-    # Measured on this tailnet at 20s against 9ms.
-    "443"
+    "80" # redirects to 443
+    "443" # the reverse proxy, the only web ingress
     "25565" # the game server, which is not HTTP and has its own accounts
   ];
 in
