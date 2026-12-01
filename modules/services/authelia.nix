@@ -115,7 +115,7 @@ in
 
     # Every person signs in, then each guarded site sends a visitor without a
     # session to the portal, admits its first member and refuses the first
-    # person outside its groups.
+    # person outside its groups, whatever site the Host header names.
     installChecks =
       { config, host, ... }:
       let
@@ -155,9 +155,12 @@ in
           ++ lib.optional (member != null) (
             call "wait_until_succeeds" ''[ "$(${status serverName} -b ${jar member} ${url})" = 200 ]''
           )
-          ++ lib.optional (outsider != null) (
-            call "succeed" ''[ "$(${status serverName} -b ${jar outsider} ${url})" = 403 ]''
-          );
+          ++ lib.optionals (outsider != null) [
+            (call "succeed" ''[ "$(${status serverName} -b ${jar outsider} ${url})" = 403 ]'')
+            # Routed by the request line, while the Host header names the
+            # enrolment rule, which admits anyone with two factors.
+            (call "succeed" ''[ "$(${status serverName} -b ${jar outsider} --request-target ${url} -H 'Host: enrol.${portalName}' ${url})" = 403 ]'')
+          ];
       in
       [
         ''machine.wait_for_unit("${user}.service")''
@@ -197,18 +200,26 @@ in
             }
           ];
 
+        # The site nginx routed to, never the Host header: that can name
+        # another site, whose bypass or rule would then judge the request.
+        siteUrl =
+          vhost: "https://${config.services.nginx.virtualHosts.${vhost.name}.serverName}$request_uri";
+
         # Only the auth subrequest's 401 becomes a redirect: without
         # proxy_intercept_errors the app's own 401s, as on a bypassed path,
-        # reach the client unchanged.
-        checkSignIn = ''
+        # reach the client unchanged. A credential header would reach the app.
+        checkSignIn = vhost: ''
           auth_request ${authz};
           auth_request_set $authelia_user $upstream_http_remote_user;
           auth_request_set $authelia_groups $upstream_http_remote_groups;
           auth_request_set $authelia_email $upstream_http_remote_email;
+          auth_request_set $authelia_name $upstream_http_remote_name;
           proxy_set_header Remote-User $authelia_user;
           proxy_set_header Remote-Groups $authelia_groups;
           proxy_set_header Remote-Email $authelia_email;
-          error_page 401 =302 https://${portal}.${public}/?rd=$scheme://$http_host$request_uri;
+          proxy_set_header Remote-Name $authelia_name;
+          proxy_set_header Proxy-Authorization "";
+          error_page 401 =302 https://${portal}.${public}/?rd=${siteUrl vhost};
         '';
       in
       {
@@ -250,7 +261,15 @@ in
           environmentVariables.AUTHELIA_NOTIFIER_SMTP_PASSWORD_FILE =
             config.sops.secrets."service-authelia-smtp-password".path;
           settings = {
-            server.address = "tcp://127.0.0.1:${toString port}/";
+            server = {
+              address = "tcp://127.0.0.1:${toString port}/";
+              # Only the portal's session counts, so every sign-in goes
+              # through the portal.
+              endpoints.authz.auth-request = {
+                implementation = "AuthRequest";
+                authn_strategies = [ { name = "CookieSession"; } ];
+              };
+            };
             log.level = "info";
             # Accounts come from Nix, so the portal can't change a password.
             authentication_backend = {
@@ -304,7 +323,7 @@ in
             lib.nameValuePair vhost.name {
               locations =
                 lib.genAttrs ([ "/" ] ++ lib.attrNames vhost.locations) (_: {
-                  extraConfig = checkSignIn;
+                  extraConfig = checkSignIn vhost;
                 })
                 // {
                   ${authz} = {
@@ -316,7 +335,7 @@ in
                       proxy_pass_request_body off;
                       proxy_set_header Content-Length "";
                       proxy_set_header X-Original-Method $request_method;
-                      proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
+                      proxy_set_header X-Original-URL ${siteUrl vhost};
                       proxy_set_header X-Forwarded-For $remote_addr;
                     '';
                   };
@@ -437,6 +456,53 @@ in
       lib.any (d: d.dirPath == stateDir && d.user == user && d.mode == "0700")
         config.flake.nixosConfigurations.${name}.config.environment.persistence.${host.settings.storage.impermanence.root}.directories
     ) true;
+
+    # The Host header can name another site than the one nginx routed to, so
+    # each guarded site is judged by its own name.
+    authelia-judges-own-site = config.perHost (realHosts den.aspects.services.authelia) (
+      name: _:
+      let
+        c = config.flake.nixosConfigurations.${name}.config;
+      in
+      lib.all (
+        vhost:
+        let
+          v = c.services.nginx.virtualHosts.${vhost.name};
+          configs = map (l: l.extraConfig) (lib.attrValues v.locations);
+        in
+        lib.hasInfix "X-Original-URL https://${v.serverName}$request_uri;" v.locations.${authz}.extraConfig
+        && lib.hasInfix "?rd=https://${v.serverName}$request_uri;" v.locations."/".extraConfig
+        && lib.all (e: !lib.hasInfix "$http_host" e && !lib.hasInfix "$host" e) configs
+      ) (guarded c.ingress.vhosts)
+    ) true;
+
+    # A password in a header would reach the app, and sign in without the portal.
+    authelia-cookie-only =
+      config.perHost (realHosts den.aspects.services.authelia)
+        (
+          name: _:
+          let
+            c = config.flake.nixosConfigurations.${name}.config;
+            guardedLocations = lib.concatMap (
+              vhost: lib.attrValues (removeAttrs c.services.nginx.virtualHosts.${vhost.name}.locations [ authz ])
+            ) (guarded c.ingress.vhosts);
+          in
+          {
+            inherit ((autheliaOf name).settings.server.endpoints) authz;
+            headersCleared = lib.all (
+              l:
+              lib.hasInfix ''proxy_set_header Proxy-Authorization "";'' l.extraConfig
+              && lib.hasInfix "proxy_set_header Remote-Name $authelia_name;" l.extraConfig
+            ) guardedLocations;
+          }
+        )
+        {
+          authz.auth-request = {
+            implementation = "AuthRequest";
+            authn_strategies = [ { name = "CookieSession"; } ];
+          };
+          headersCleared = true;
+        };
 
     authelia-keys =
       config.perHost (realHosts den.aspects.services.authelia)

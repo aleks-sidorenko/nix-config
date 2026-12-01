@@ -93,20 +93,36 @@ let
       ];
       persist.directories = [ dataDir ];
       # The page that hands out the API key stays behind sign-in; the API
-      # reaches the app, which refuses a request without the key.
+      # reaches the app, which refuses a request without the key. A Host
+      # header naming this site doesn't open the API of another guarded site.
       installChecks =
         { config, ... }:
         let
-          inherit (config.services.nginx.virtualHosts.${name}) serverName;
+          serverNameOf = vhost: config.services.nginx.virtualHosts.${vhost}.serverName;
+          own = serverNameOf name;
+          api = "/api/${apiVersion}/system/status";
           statusIs =
-            code: path:
-            "machine.wait_until_succeeds(${builtins.toJSON ''[ "$(curl -sk -o /dev/null -w '%{http_code}' --resolve ${serverName}:443:127.0.0.1 https://${serverName}${path})" = ${toString code} ]''})";
+            code: site: args:
+            "machine.wait_until_succeeds(${builtins.toJSON ''[ "$(curl -sk -o /dev/null -w '%{http_code}' --resolve ${site}:443:127.0.0.1 ${args})" = ${toString code} ]''})";
+          others = builtins.filter (
+            v:
+            v.name != name
+            && v.allowedGroups != [ ]
+            && builtins.all (r: builtins.match r api == null) v.authBypass
+          ) config.ingress.vhosts;
+          spoofing =
+            v:
+            let
+              site = serverNameOf v.name;
+            in
+            statusIs 302 site "--request-target https://${site}${api} -H 'Host: ${own}' https://${site}/";
         in
         [
           ''machine.wait_for_unit("${name}.service")''
-          (statusIs 302 "/initialize.json")
-          (statusIs 401 "/api/${apiVersion}/system/status")
+          (statusIs 302 own "https://${own}/initialize.json")
+          (statusIs 401 own "https://${own}${api}")
         ]
+        ++ map spoofing others
         ++ checks;
       vhosts = [ (vhost name port) ];
       nixos =
