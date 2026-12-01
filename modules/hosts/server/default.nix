@@ -270,10 +270,12 @@ in
       "users"
       "calibre-web"
     ];
-    server-parity-calibre-web-vhost = same [
-      "vhosts"
-      "calibre"
-    ];
+    server-calibre-web-vhost-auth = {
+      expr =
+        lib.hasInfix "auth_request /internal/authelia/authz;"
+          s.services.nginx.virtualHosts.calibre.locations."/".extraConfig;
+      expected = true;
+    };
     server-parity-jellyfin-dirs = same [ "jellyfin" ];
     server-persists-jellyfin = persistsAll [ "/var/lib/jellyfin" ];
     server-persists-minidlna = persistsAll [ "/var/cache/minidlna" ];
@@ -402,8 +404,10 @@ in
     # Each earlier test pins one section; this catches a section none of them name.
     server-matches-master = {
       expr = lib.mapAttrs (k: _: (parityOf s).${k}) (removeAttrs master [ "secrets" ]);
-      # The sign-in portal is new since the snowfall tree.
+      # The sign-in portal is new since the snowfall tree, and Calibre-Web now
+      # sits behind it.
       expected = lib.recursiveUpdate (removeAttrs master [ "secrets" ]) {
+        vhosts.calibre.auth = true;
         vhosts.auth = {
           auth = false;
           default = false;

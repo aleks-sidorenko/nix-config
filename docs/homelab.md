@@ -14,7 +14,7 @@ test guest; CI install-tests it in place of `server`.
 | Radarr (movies) | `services.radarr` | `radarr` | 7878 | `admins` | `/var/lib/radarr` |
 | Prowlarr (indexers) | `services.prowlarr` | `prowlarr` | 9696 | `admins` | `/var/lib/private/prowlarr` |
 | qBittorrent | `services.qbittorrent` | `qbittorrent` | 8080 | `admins` | `/var/lib/qbittorrent` |
-| Calibre-Web (books) | `services.calibre-web` | `calibre` | 8083 | own login | `/var/lib/calibre-web` |
+| Calibre-Web (books) | `services.calibre-web` | `calibre` | 8083 | `admins`, `family` | `/var/lib/calibre-web` |
 | MiniDLNA | `services.minidlna` | `minidlna` | 8200 | `admins` | `/var/cache/minidlna` |
 | FlareSolverr | `services.flaresolverr` | none | 8191, loopback only | — | none |
 | Recyclarr | `services.recyclarr` | none | — | — | `/var/lib/recyclarr` |
@@ -44,7 +44,11 @@ test guest; CI install-tests it in place of `server`.
   SSDP (UDP 1900) and stream from port 8200 directly; only its status page
   goes through the proxy.
 - **Calibre-Web** keeps its library at `/data/media/Books` and creates an
-  empty one on first start.
+  empty one on first start. It trusts the proxy's `Remote-User` header, but
+  only signs in an account that exists, so `calibre-web-accounts` adds one
+  for each `services.authelia.users` entry after the first start (admin role
+  for `admins`, viewer and download otherwise) and never touches an existing
+  account.
 - **Minecraft**: operators, whitelist, difficulty and gamerules are settings
   in `modules/hosts/home-servers.nix`; gamerules apply through a datapack on
   world load. The heap is 2 GB.
@@ -71,7 +75,7 @@ as `Remote-User`, `Remote-Groups` and `Remote-Email`. The vhost's `allowedGroups
 Authelia's rule, and its `authBypass` paths skip sign-in: Sonarr, Radarr and
 Prowlarr let `/api` through, where the app checks its own API key, so mobile
 clients keep working; `/initialize.json`, which hands out that key, stays
-behind sign-in. Jellyfin and Calibre-Web keep their own logins.
+behind sign-in. Jellyfin keeps its own login.
 
 Authelia's one-time codes go out through the `services.authelia.smtp`
 account; the install test writes them to a file instead. Its keys live in

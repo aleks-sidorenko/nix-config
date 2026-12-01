@@ -6,14 +6,13 @@
 }:
 let
   inherit (lib) types;
-  inherit (import ./_sso.nix) groups;
+  inherit (import ./_sso.nix) groups portal;
   realHosts = import ./_real-hosts.nix { inherit config lib; };
 
   user = "authelia-main";
   stateDir = "/var/lib/${user}";
   keysDir = "${stateDir}/keys";
   port = 9091;
-  portal = "auth";
   authz = "/internal/authelia/authz";
 
   guarded = lib.filter (v: v.allowedGroups != [ ]);
@@ -122,23 +121,13 @@ in
         inherit (host.settings.system.networking.domains) public;
         inherit (host.settings.services.authelia) users;
         portalName = "${portal}.${public}";
-        curl =
-          serverName: format: "curl -sk -o /dev/null -w '${format}' --resolve ${serverName}:443:127.0.0.1";
-        status = serverName: curl serverName "%{http_code}";
-        jar = id: "/tmp/authelia-${id}.cookies";
-        call = method: command: "machine.${method}(${builtins.toJSON command})";
-        # The harness gives every account the password `test`.
-        signIn =
-          id:
-          call "succeed" ''[ "$(${status portalName} -c ${jar id} -H 'Content-Type: application/json' -d ${
-            lib.escapeShellArg (
-              builtins.toJSON {
-                username = id;
-                password = "test";
-                keepMeLoggedIn = false;
-              }
-            )
-          } https://${portalName}/api/firstfactor)" = 200 ]'';
+        inherit (import ./_sso-session.nix { inherit lib portalName; })
+          call
+          curl
+          status
+          jar
+          signIn
+          ;
         checksFor =
           vhost:
           let

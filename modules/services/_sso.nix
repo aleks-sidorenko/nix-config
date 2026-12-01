@@ -5,6 +5,8 @@ let
 in
 {
   inherit admins family;
+  # Vhost name of the sign-in portal.
+  portal = "auth";
   groups = [
     admins
     family
