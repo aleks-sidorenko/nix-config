@@ -44,8 +44,10 @@ nginx serves each proxied service at `<site>.home.sidorenko.me`, the nginx
 `domain` setting. On the tailnet those names resolve to the server's tailnet
 address; on the LAN the router's DNS answers them with the server's LAN address
 (split-horizon). Ports 80 and 443 are open on every interface, so both are
-reachable. Traffic is plain HTTP; 443 is open so an upgraded request is
-refused instead of hanging.
+reachable. Every site is HTTPS under one wildcard certificate for
+`*.home.sidorenko.me`, which the host orders and renews itself over DNS-01
+(`service-ingress-acme-token`, a Cloudflare token); plain HTTP redirects. An
+unknown name is refused on both ports: 444 on 80, a failed handshake on 443.
 
 Sites marked "proxy auth" need HTTP basic auth from the
 `service-ingress-htpasswd` secret: those apps trust every request that reaches
