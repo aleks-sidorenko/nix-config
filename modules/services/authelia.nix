@@ -158,8 +158,9 @@ in
           ++ lib.optionals (outsider != null) [
             (call "succeed" ''[ "$(${status serverName} -b ${jar outsider} ${url})" = 403 ]'')
             # Routed by the request line, while the Host header names the
-            # enrolment rule, which admits anyone with two factors.
-            (call "succeed" ''[ "$(${status serverName} -b ${jar outsider} --request-target ${url} -H 'Host: enrol.${portalName}' ${url})" = 403 ]'')
+            # enrolment rule, which admits anyone with two factors. HTTP/1.1,
+            # as over HTTP/2 curl sends the request target's name instead.
+            (call "succeed" ''[ "$(${status serverName} -b ${jar outsider} --http1.1 --request-target ${url} -H 'Host: enrol.${portalName}' ${url})" = 403 ]'')
           ];
       in
       [

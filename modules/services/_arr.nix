@@ -94,7 +94,8 @@ let
       persist.directories = [ dataDir ];
       # The page that hands out the API key stays behind sign-in; the API
       # reaches the app, which refuses a request without the key. A Host
-      # header naming this site doesn't open the API of another guarded site.
+      # header naming this site doesn't open the API of another guarded site;
+      # over HTTP/2 curl would replace it with the request target's name.
       installChecks =
         { config, ... }:
         let
@@ -115,7 +116,8 @@ let
             let
               site = serverNameOf v.name;
             in
-            statusIs 302 site "--request-target https://${site}${api} -H 'Host: ${own}' https://${site}/";
+            statusIs 302 site
+              "--http1.1 --request-target https://${site}${api} -H 'Host: ${own}' https://${site}/";
         in
         [
           ''machine.wait_for_unit("${name}.service")''
