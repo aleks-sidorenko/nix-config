@@ -48,7 +48,7 @@ in
     identityType = lib.mkOption {
       type = lib.types.optionType;
       readOnly = true;
-      description = "Type of an entity's `identity`: a folder under identities/, loaded into its keys and git data.";
+      description = "Type of an entity's `identity`: a folder under identities/, loaded into its profile, keys and git data.";
     };
     hostsWith = lib.mkOption {
       type = lib.types.functionTo lib.types.raw;
@@ -60,16 +60,11 @@ in
   config = {
     evalTests.identity-profile-only = {
       expr = (identityOf "dima").profile;
-      expected = {
-        displayName = "Dima";
-        email = "dima@example.invalid";
-      };
+      expected = builtins.fromJSON (builtins.readFile ../identities/dima/profile.json);
     };
 
     isReservedKey = import ./_reserved-key.nix { inherit den; };
     settingsType = import ./_settings-type.nix { inherit den lib; };
-    # The only place that knows where identities live. Files are read on
-    # first use, so a user without a key never needs that file.
     identityType = lib.types.coercedTo lib.types.str identityOf lib.types.raw;
     hostsWith =
       aspect:

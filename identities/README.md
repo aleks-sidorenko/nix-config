@@ -22,7 +22,7 @@ identities/
 ## Adding a person
 
 1. `cp -r identities/alexander identities/<name>`
-2. Replace all three files with the new person's public key material.
+2. Replace every file with the new person's public key material.
 3. If their account username differs from `<name>` (same human, different
    account), set `identity = "<name>";` on that user's entry,
    `den.hosts.<system>.<host>.users.<user>`.
