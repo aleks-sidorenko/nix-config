@@ -306,6 +306,7 @@ in
       };
       test-secrets-follow-keys = {
         expr = secretKeys {
+          "user-x-password".key = "user-x-password";
           alias.key = "user-x-password";
           plain.key = "plain";
         };
