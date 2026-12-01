@@ -79,20 +79,10 @@ in
         media = import ./_media.nix host;
         libraryDir = libraryDirOf host;
         accountsScript = pkgs.writeText "${accounts}.py" ''
-          import json, secrets, sqlite3, sys, time
+          import json, secrets, sqlite3, sys
 
           people = json.loads(sys.argv[1])
           db = sqlite3.connect(sys.argv[2], timeout=30)
-
-          # The first start creates the tables.
-          for _ in range(120):
-              try:
-                  db.execute("select 1 from user limit 1")
-                  break
-              except sqlite3.OperationalError:
-                  time.sleep(1)
-          else:
-              sys.exit("calibre-web never created its user table")
 
           # Columns the app fills in Python rather than in the schema; a NULL
           # in them breaks the home page and hides every book.
@@ -133,7 +123,7 @@ in
             enableBookUploading = true;
             enableBookConversion = true;
             enableKepubify = true;
-            # Authelia has already admitted the visitor and overwrites the
+            # The portal has already admitted the visitor and overwrites the
             # header; the backend only listens on loopback.
             reverseProxyAuth = {
               enable = true;
@@ -145,7 +135,9 @@ in
         systemd = {
           services = {
             # The header only signs in an account that exists, and Calibre-Web
-            # never creates one. Accounts that exist are never touched.
+            # never creates one. Accounts that exist are never touched. After
+            # and Requires on the service order this behind its pre-start
+            # migrations, which create the tables.
             ${accounts} = {
               description = "Create Calibre-Web accounts for the household";
               after = [ "calibre-web.service" ];
