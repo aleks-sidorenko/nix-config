@@ -38,7 +38,9 @@ test guest; CI install-tests it in place of `server`.
   administrators, `family` ordinary users with every library; an existing
   account of the same name is taken over, a missing one created. The client
   secret is `service-jellyfin-sso-client-secret` (`openssl rand -hex 32`),
-  read by both Authelia and Jellyfin.
+  read by both Authelia and Jellyfin. Authelia warns that plaintext client
+  secrets are deprecated; the follow-up is a hashed copy for Authelia beside
+  the plain one Jellyfin sends.
 - **Sonarr and Radarr** import finished downloads by hardlink, so downloads
   and the library share `/data`. Their API keys come from SOPS
   (`service-<app>-api-key`) and are rendered into each app's `config.xml`.

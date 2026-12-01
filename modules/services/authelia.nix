@@ -176,6 +176,26 @@ in
         clientSecretOf = client: "authelia-sso-client-${client.client_id}";
         protected = guarded config.ingress.vhosts;
 
+        # Settings render through a YAML generator that would quote a template
+        # action as a string, so the clients are a file of their own. JSON is
+        # YAML, and each secret's action renders a quoted, escaped string; an
+        # unhashed secret must be marked as one.
+        markerOf = client: "@client-secret-${client.client_id}@";
+        clientsFile = pkgs.writeText "authelia-oidc-clients.yml" (
+          lib.replaceStrings (map (c: builtins.toJSON (markerOf c)) sso-clients)
+            (map (
+              c:
+              ''{{ secret "${config.sops.secrets.${clientSecretOf c}.path}" | printf "$plaintext$%s" | quote }}''
+            ) sso-clients)
+            (
+              builtins.toJSON {
+                identity_providers.oidc.clients = map (
+                  c: removeAttrs c [ "secretKey" ] // { client_secret = markerOf c; }
+                ) sso-clients;
+              }
+            )
+        );
+
         rulesFor =
           vhost:
           let
@@ -322,20 +342,10 @@ in
               # A passkey that verified its user counts as both factors.
               experimental_enable_passkey_uv_two_factors = true;
             };
-          }
-          // lib.optionalAttrs (sso-clients != [ ]) {
-            # The issuer key turns on the template filter, which reads each
-            # secret at start; an unhashed secret must be marked as one.
-            identity_providers.oidc.clients = map (
-              client:
-              removeAttrs client [ "secretKey" ]
-              // {
-                client_secret = ''$plaintext''${{ secret "${
-                  config.sops.secrets.${clientSecretOf client}.path
-                }" }}'';
-              }
-            ) sso-clients;
           };
+          # The issuer key turns on the template filter, which reads each
+          # secret at start.
+          settingsFiles = lib.optional (sso-clients != [ ]) clientsFile;
         };
 
         services.nginx.virtualHosts = lib.listToAttrs (

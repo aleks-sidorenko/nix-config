@@ -229,14 +229,23 @@ in
       expr =
         let
           main = s.services.authelia.instances.main;
-          inherit (main.settings.identity_providers.oidc) clients;
+          action = ''{{ secret "${s.sops.secrets.authelia-sso-client-jellyfin.path}" | printf "$plaintext$%s" | quote }}'';
+          # The action stands where a quoted string would.
+          parsed = map (
+            f: builtins.fromJSON (lib.replaceStrings [ action ] [ ''"rendered"'' ] f.text)
+          ) main.settingsFiles;
         in
         {
-          clients = map (c: { inherit (c) client_id redirect_uris; }) clients;
-          secret =
-            map (c: c.client_secret) clients == [
-              ''$plaintext''${{ secret "${s.sops.secrets.authelia-sso-client-jellyfin.path}" }}''
-            ];
+          clients = map (c: {
+            inherit (c)
+              client_id
+              redirect_uris
+              consent_mode
+              require_pkce
+              pkce_challenge_method
+              client_secret
+              ;
+          }) (lib.concatMap (p: p.identity_providers.oidc.clients) parsed);
           inherit (main.secrets) oidcIssuerPrivateKeyFile oidcHmacSecretFile;
         };
       expected = {
@@ -244,9 +253,12 @@ in
           {
             client_id = "jellyfin";
             redirect_uris = [ "https://jellyfin.home.sidorenko.me/sso/OID/redirect/authelia" ];
+            consent_mode = "implicit";
+            require_pkce = true;
+            pkce_challenge_method = "S256";
+            client_secret = "rendered";
           }
         ];
-        secret = true;
         oidcIssuerPrivateKeyFile = "/var/lib/authelia-main/keys/oidc.pem";
         oidcHmacSecretFile = "/var/lib/authelia-main/keys/oidc-hmac";
       };

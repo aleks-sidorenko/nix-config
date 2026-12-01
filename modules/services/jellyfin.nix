@@ -75,6 +75,12 @@ in
             "groups"
           ];
           authorization_policy = "one_factor";
+          # The household's own app: asking each sign-in to approve it adds
+          # a step and protects nothing.
+          consent_mode = "implicit";
+          # The plugin always sends an S256 challenge.
+          require_pkce = true;
+          pkce_challenge_method = "S256";
           # The plugin sends its secret in the request body.
           token_endpoint_auth_method = "client_secret_post";
         }
