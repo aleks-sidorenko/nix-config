@@ -40,7 +40,8 @@ let
 
   # No certificate for a name nginx doesn't serve: the handshake itself fails
   # (35), where serving another site's certificate would reach the 444 (52).
-  rejectCheck = ''machine.succeed("curl -sk --resolve unknown.invalid:443:127.0.0.1 https://unknown.invalid/; [ $? = 35 ]")'';
+  # Read in Python: the driver's shell stops at curl's failure before a test of $?.
+  rejectCheck = ''assert machine.execute("curl -sk --resolve unknown.invalid:443:127.0.0.1 https://unknown.invalid/")[0] == 35'';
 
   duplicateNames =
     vhosts: lib.attrNames (lib.filterAttrs (_: vs: lib.length vs > 1) (lib.groupBy (v: v.name) vhosts));
@@ -218,7 +219,7 @@ in
         ''machine.wait_until_succeeds("c=$(curl -sk -o /dev/null -w '%{http_code}' --resolve open.example.test:443:127.0.0.1 https://open.example.test/); [ \"$c\" -gt 0 ] && [ \"$c\" -lt 500 ]")''
         ''machine.wait_until_succeeds("[ \"$(curl -sk -o /dev/null -w '%{http_code}' --resolve guarded.example.test:443:127.0.0.1 https://guarded.example.test/)\" = 401 ]")''
         ''machine.succeed("[ \"$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: open.example.test' http://127.0.0.1/)\" = 301 ]")''
-        ''machine.succeed("curl -sk --resolve unknown.invalid:443:127.0.0.1 https://unknown.invalid/; [ $? = 35 ]")''
+        ''assert machine.execute("curl -sk --resolve unknown.invalid:443:127.0.0.1 https://unknown.invalid/")[0] == 35''
       ];
     };
 
