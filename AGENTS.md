@@ -251,9 +251,9 @@ Stage new files (`git add`) before `just check`.
    `system.locale.timeZone`, `system.stylix.flavor` and `wallpaper`,
    `system.networking.domains`, `system.networking.lan.{address,mac}`,
    `system.networking.wifi.ssid`, `services.media.root`,
-   `services.restic.bucketUrl`, minecraft's `ops`, `whitelist`, `gamerules`,
-   `serverProperties`). Read only your own aspect's settings, or those of an
-   aspect you include.
+   `services.restic.bucketUrl`, `services.authelia.users` and `smtp`,
+   minecraft's `ops`, `whitelist`, `gamerules`, `serverProperties`). Read
+   only your own aspect's settings, or those of an aspect you include.
 2. Read in a class body: `host.settings.<category>.<feature>.<name>`.
 3. Override per host: `settings.<category>.<feature>.<name> = …;` on the
    `den.hosts.<system>.<host>` entry.

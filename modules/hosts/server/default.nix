@@ -21,6 +21,7 @@ let
   };
   inherit (config.flake.nixosConfigurations.server.pkgs) unstable;
   minecraft = config.den.hosts.x86_64-linux.server.settings.services.minecraft-server;
+  autheliaUsers = config.den.hosts.x86_64-linux.server.settings.services.authelia.users;
   inherit (import ./_parity.nix { inherit lib; }) declarative withoutHook mounts;
 
   # server-vm stands in for server in CI; these are its only intended differences.
@@ -175,6 +176,25 @@ in
     server-has-htpasswd = {
       expr = s.sops.secrets ? service-ingress-htpasswd;
       expected = true;
+    };
+    server-authelia-users = {
+      expr = builtins.fromJSON s.sops.templates."authelia-users.yml".content;
+      expected =
+        let
+          person = id: groups: {
+            displayname = autheliaUsers.${id}.identity.profile.displayName;
+            inherit (autheliaUsers.${id}.identity.profile) email;
+            inherit groups;
+            password = s.sops.placeholder."authelia-user-${id}-password";
+          };
+        in
+        {
+          users = {
+            alexander = person "alexander" [ "admins" ];
+            ruslana = person "ruslana" [ "family" ];
+            dima = person "dima" [ "family" ];
+          };
+        };
     };
     server-parity-primary-groups = same [ "primaryGroups" ];
     # Losing these wipes saved connections on reboot and the box drops off the LAN.
@@ -351,12 +371,31 @@ in
     # Each earlier test pins one section; this catches a section none of them name.
     server-matches-master = {
       expr = lib.mapAttrs (k: _: (parityOf s).${k}) (removeAttrs master [ "secrets" ]);
-      expected = removeAttrs master [ "secrets" ];
+      # The sign-in portal is new since the snowfall tree.
+      expected = lib.recursiveUpdate (removeAttrs master [ "secrets" ]) {
+        vhosts.auth = {
+          auth = false;
+          default = false;
+          proxyPass = "http://127.0.0.1:9091";
+          proxyWebsockets = true;
+          serverName = "auth.home.sidorenko.me";
+        };
+      };
     };
     server-secrets-match-master = {
       expr = lib.sort lib.lessThan (parityOf s).secrets;
-      # The certificate's DNS token is new since the snowfall tree.
-      expected = lib.sort lib.lessThan (master.secrets ++ [ "service-ingress-acme-token" ]);
+      # The certificate's DNS token and the sign-in portal's secrets are new
+      # since the snowfall tree.
+      expected = lib.sort lib.lessThan (
+        master.secrets
+        ++ [
+          "service-ingress-acme-token"
+          "service-authelia-smtp-password"
+          "authelia-user-alexander-password"
+          "authelia-user-dima-password"
+          "authelia-user-ruslana-password"
+        ]
+      );
     };
     # The live box's state, exactly: a missing path comes up empty after the first
     # reboot, an extra one is state the live box never had.
@@ -364,6 +403,8 @@ in
       expr = lib.sort lib.lessThan persisted;
       expected = lib.sort lib.lessThan [
         "/var/lib/acme"
+        # New since the snowfall tree: the sign-in portal.
+        "/var/lib/authelia-main"
         "/var/lib/jellyfin"
         "/var/lib/minecraft"
         "/var/lib/sonarr"

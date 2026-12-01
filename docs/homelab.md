@@ -8,6 +8,7 @@ test guest; CI install-tests it in place of `server`.
 
 | Service | Aspect | Site | Port | Proxy auth | State |
 | --- | --- | --- | --- | --- | --- |
+| Authelia (sign-in portal) | `services.authelia` | `auth` | 9091 | no, own login | `/var/lib/authelia-main` |
 | Jellyfin (media server) | `services.jellyfin` | `jellyfin` | 8096 | no, own login | `/var/lib/jellyfin` |
 | Sonarr (series) | `services.sonarr` | `sonarr` | 8989 | yes | `/var/lib/sonarr` |
 | Radarr (movies) | `services.radarr` | `radarr` | 7878 | yes | `/var/lib/radarr` |
@@ -19,6 +20,16 @@ test guest; CI install-tests it in place of `server`.
 | Recyclarr | `services.recyclarr` | none | — | — | `/var/lib/recyclarr` |
 | Minecraft | `services.minecraft-server` | none | 25565 | — | `/var/lib/minecraft` |
 
+- **Authelia** signs in the people in `services.authelia.users`
+  (`modules/hosts/home-servers.nix`), each an identity with a
+  `profile.json` and a group, `admins` or `family`. Passwords are the
+  `user-<id>-password` hashes the Linux accounts read; the portal can't
+  reset or change them. Passkeys and TOTP are enrolled per person, after a
+  one-time code mailed through the `services.authelia.smtp` account
+  (password `service-authelia-smtp-password`). Its JWT, session, storage
+  and OIDC keys are generated on first start under
+  `/var/lib/authelia-main/keys`; the storage key decrypts the enrolled
+  devices, so it is backed up with the DB.
 - **Sonarr and Radarr** import finished downloads by hardlink, so downloads
   and the library share `/data`. Their API keys come from SOPS
   (`service-<app>-api-key`) and are rendered into each app's `config.xml`.

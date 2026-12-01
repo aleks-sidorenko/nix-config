@@ -21,6 +21,7 @@ let
       gpgKeyFile = dir + "/gpg.pub.asc";
       gpgKeyId = read "gpg.key-id";
       git = builtins.fromJSON (read "git.json");
+      profileFile = dir + "/profile.json";
       profile = builtins.fromJSON (read "profile.json");
     };
 in
