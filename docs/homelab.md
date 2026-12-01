@@ -59,7 +59,9 @@ test guest; CI install-tests it in place of `server`.
   only signs in an account that exists, so `calibre-web-accounts` adds one
   for each `services.authelia.users` entry after the first start (admin role
   for `admins`, viewer and download otherwise) and never touches an existing
-  account.
+  account. A fresh install also has Calibre-Web's default `admin`/`admin123`
+  account, and `/login` is not header-gated: change its password or delete it
+  in the admin page.
 - **Minecraft**: operators, whitelist, difficulty and gamerules are settings
   in `modules/hosts/home-servers.nix`; gamerules apply through a datapack on
   world load. The heap is 2 GB.
@@ -100,6 +102,17 @@ Prowlarr let `/api` through, where the app checks its own API key, so mobile
 clients keep working; `/initialize.json`, which hands out that key, stays
 behind sign-in. Jellyfin is never behind forward auth, which would break
 its apps; it signs in through the portal itself (see Jellyfin above).
+
+Forward auth guards the proxy path only: a local process on the host can
+reach the loopback Calibre-Web, *arr apps and qBittorrent directly, as before
+for the last two; Calibre-Web trusts whatever `Remote-User` it receives. The
+portal's session lifetimes are Authelia's defaults, so the family should tick
+"remember me" when signing in, or they are asked again often.
+
+Before `just deploy server`, apply the `dns` stack (`just infra-apply dns`)
+and the `router` stack, so `auth.home.sidorenko.me` resolves on the tailnet
+and the LAN: without it every guarded site redirects to a name that does not
+resolve, and Jellyfin cannot fetch the portal's OIDC discovery document.
 
 Authelia's one-time codes go out through the `services.authelia.smtp`
 account; the install test writes them to a file instead. Its keys live in
