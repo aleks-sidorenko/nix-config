@@ -8,6 +8,10 @@
       url = "github:catppuccin/nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    code-review-skill = {
+      url = "github:awesome-skills/code-review-skill";
+      flake = false;
+    };
     darwin = {
       url = "github:nix-darwin/nix-darwin/nix-darwin-26.05";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -33,6 +37,10 @@
     home-manager = {
       url = "github:nix-community/home-manager/release-26.05";
       inputs.nixpkgs.follows = "nixpkgs";
+    };
+    humanizer = {
+      url = "github:blader/humanizer";
+      flake = false;
     };
     impermanence = {
       url = "github:nix-community/impermanence";
@@ -100,6 +108,10 @@
         flake-parts.follows = "flake-parts";
         nixpkgs.follows = "nixpkgs";
       };
+    };
+    superpowers = {
+      url = "github:obra/superpowers";
+      flake = false;
     };
     terranix = {
       url = "github:terranix/terranix";
