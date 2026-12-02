@@ -33,6 +33,7 @@
             window-save-state = "always";
             copy-on-select = "clipboard";
             cursor-style = "block";
+            font-size = 16;
             confirm-close-surface = false;
 
             keybind = [
