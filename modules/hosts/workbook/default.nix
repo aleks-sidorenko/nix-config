@@ -239,6 +239,16 @@ in
         gcrb = true;
       };
     };
+    dev-claude-code = {
+      expr = {
+        codeReviewSkill = hm.home.file ? "${hm.programs.claude-code.configDir}/skills/code-review-skill";
+        plugins = lib.length hm.programs.claude-code.plugins;
+      };
+      expected = {
+        codeReviewSkill = true;
+        plugins = 2;
+      };
+    };
     dev-k8s = {
       expr = {
         inherit (hm.programs.k9s) enable;

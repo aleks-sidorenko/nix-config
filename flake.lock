@@ -122,6 +122,22 @@
         "type": "github"
       }
     },
+    "code-review-skill": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1788880185,
+        "narHash": "sha256-hugc4SDGXAXBEgAYodfSTwg/FjjE9pTioxy+0VWyC34=",
+        "owner": "awesome-skills",
+        "repo": "code-review-skill",
+        "rev": "4850184dfd7765ea7b3c5c4e9b6cf8e0815ee7cb",
+        "type": "github"
+      },
+      "original": {
+        "owner": "awesome-skills",
+        "repo": "code-review-skill",
+        "type": "github"
+      }
+    },
     "darwin": {
       "inputs": {
         "nixpkgs": [
@@ -318,6 +334,22 @@
         "owner": "nix-community",
         "ref": "release-26.05",
         "repo": "home-manager",
+        "type": "github"
+      }
+    },
+    "humanizer": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795114394,
+        "narHash": "sha256-QlDk018RSGwHeLbPGQXSvtFpQTSsD+3pEVdaigTb3zQ=",
+        "owner": "blader",
+        "repo": "humanizer",
+        "rev": "a32f24407364c74c812b43c15926d638bee1e072",
+        "type": "github"
+      },
+      "original": {
+        "owner": "blader",
+        "repo": "humanizer",
         "type": "github"
       }
     },
@@ -563,6 +595,7 @@
     "root": {
       "inputs": {
         "catppuccin": "catppuccin",
+        "code-review-skill": "code-review-skill",
         "darwin": "darwin",
         "den": "den",
         "deploy-rs": "deploy-rs",
@@ -570,6 +603,7 @@
         "flake-file": "flake-file",
         "flake-parts": "flake-parts",
         "home-manager": "home-manager",
+        "humanizer": "humanizer",
         "impermanence": "impermanence",
         "import-tree": "import-tree",
         "llm-agents": "llm-agents",
@@ -582,6 +616,7 @@
         "nixvim": "nixvim",
         "sops-nix": "sops-nix",
         "stylix": "stylix",
+        "superpowers": "superpowers",
         "terranix": "terranix"
       }
     },
@@ -638,6 +673,22 @@
         "owner": "nix-community",
         "ref": "release-26.05",
         "repo": "stylix",
+        "type": "github"
+      }
+    },
+    "superpowers": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1793744227,
+        "narHash": "sha256-rP5YsyGuPd9YSW/Fj3aukrq1bLuV+nwwQMK4JaZQgkI=",
+        "owner": "obra",
+        "repo": "superpowers",
+        "rev": "22f0b463e7a5e579904dd6211a520321035526f7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "obra",
+        "repo": "superpowers",
         "type": "github"
       }
     },

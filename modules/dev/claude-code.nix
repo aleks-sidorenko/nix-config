@@ -1,8 +1,23 @@
 { inputs, ... }:
 {
-  flake-file.inputs.llm-agents = {
-    url = "github:numtide/llm-agents.nix";
-    inputs.nixpkgs.follows = "nixpkgs-unstable";
+  flake-file.inputs = {
+    llm-agents = {
+      url = "github:numtide/llm-agents.nix";
+      inputs.nixpkgs.follows = "nixpkgs-unstable";
+    };
+    # Plugins and skills load from the store, so updates go through `just update <input>`.
+    superpowers = {
+      url = "github:obra/superpowers";
+      flake = false;
+    };
+    humanizer = {
+      url = "github:blader/humanizer";
+      flake = false;
+    };
+    code-review-skill = {
+      url = "github:awesome-skills/code-review-skill";
+      flake = false;
+    };
   };
 
   den.aspects.dev.claude-code = {
@@ -10,17 +25,10 @@
     os.nixpkgs.overlays = [ inputs.llm-agents.overlays.shared-nixpkgs ];
 
     homeManager =
-      {
-        config,
-        lib,
-        pkgs,
-        ...
-      }:
+      { config, pkgs, ... }:
       let
-        claudePkg = pkgs.llm-agents.claude-code;
-        claudeExe = lib.getExe claudePkg;
         # settings.json is kept writable (a copy, not a store symlink) because Claude
-        # mutates it at runtime (e.g. writes extraKnownMarketplaces on marketplace add).
+        # mutates it at runtime (e.g. permissions granted from a prompt).
         # We seed it declaratively here; the activation below overwrites on each switch.
         settingsFile = (pkgs.formats.json { }).generate "claude-settings.json" {
           attribution = {
@@ -29,29 +37,22 @@
           };
           includeCoAuthoredBy = false;
           effortLevel = "high";
-          enabledPlugins = {
-            "superpowers@superpowers-marketplace" = true;
-            "superpowers@claude-plugins-official" = true;
-          };
-          extraKnownMarketplaces = {
-            "superpowers-marketplace" = {
-              source = {
-                source = "github";
-                repo = "obra/superpowers-marketplace";
-              };
-            };
-          };
           alwaysThinkingEnabled = true;
           skipDangerousModePermissionPrompt = true;
         };
       in
       {
         programs = {
-          # The native module owns the package and CLAUDE.md (read-only is fine for both).
+          # The native module owns the package, plugins, skills and CLAUDE.md (read-only is fine).
           # Leaving `settings` empty makes it skip settings.json, which the activation below writes.
           claude-code = {
             enable = true;
-            package = claudePkg;
+            package = pkgs.llm-agents.claude-code;
+            plugins = [
+              inputs.superpowers
+              inputs.humanizer
+            ];
+            skills.code-review-skill = inputs.code-review-skill.outPath;
 
             context = ''
               # Global Guidelines
@@ -131,16 +132,6 @@
               target="${config.home.homeDirectory}/.claude/settings.json"
               run mkdir -p "$(dirname "$target")"
               run install -m 0644 ${settingsFile} "$target"
-            '';
-
-            # The native module configures Claude but does not install plugins.
-            # Install-only: seed the marketplace and plugins if missing; versions
-            # stay put until a manual `claude plugin update`. Every command is idempotent.
-            claudePlugins = config.lib.dag.entryAfter [ "claudeSettings" ] ''
-              cc_plugin() { run ${claudeExe} plugin "$@" 2>/dev/null || true; }
-              cc_plugin marketplace add obra/superpowers-marketplace
-              cc_plugin install superpowers@superpowers-marketplace --scope user
-              cc_plugin install superpowers@claude-plugins-official --scope user
             '';
           };
         };
