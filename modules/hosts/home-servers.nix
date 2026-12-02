@@ -18,10 +18,9 @@
             ruslana.groups = [ "family" ];
             dima.groups = [ "family" ];
           };
-          # TODO(owner): the family mail account's server and address.
           smtp = {
-            address = "submission://smtp.example.invalid:587";
-            sender = "family@example.invalid";
+            address = "submission://smtp.gmail.com:587";
+            sender = "www.sidorenko.me@gmail.com";
           };
         };
         # The live world's players and rules.
