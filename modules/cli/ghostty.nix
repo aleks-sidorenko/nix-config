@@ -33,7 +33,7 @@
             window-save-state = "always";
             copy-on-select = "clipboard";
             cursor-style = "block";
-            font-size = 16;
+            font-size = 18;
             confirm-close-surface = false;
 
             keybind = [
@@ -132,7 +132,7 @@
               "${prefix}>ctrl+e=write_selection_file:copy"
 
               # Newline in Claude Code
-              "shift+enter=text:\u001b[13;2u"
+              "shift+enter=text:\\x1b[13;2u"
             ];
           };
         };
