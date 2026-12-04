@@ -169,8 +169,6 @@ in
         "zip"
         "unzip"
         "xz"
-        "pdfcpu"
-        "ghostscript"
         "wireshark-cli"
         "termshark"
         "zellij"
@@ -658,6 +656,14 @@ in
         tools = [ ];
         home = "/Users/oleksandrsy/Media";
       };
+    };
+    cli-pdf = {
+      expr = lib.subtractLists (map lib.getName hm.home.packages) [
+        "pdf-tools"
+        "pdfcpu"
+        "ghostscript"
+      ];
+      expected = [ ];
     };
     gui-raycast = {
       expr = lib.elem "raycast" (map (c: c.name or c) w.homebrew.casks);
