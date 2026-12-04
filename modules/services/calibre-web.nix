@@ -56,6 +56,9 @@ in
       [
         ''machine.wait_for_unit("calibre-web.service")''
         ''machine.wait_for_unit("${accounts}.service")''
+        # Straight to the backend: through the portal the visitor is already
+        # signed in, and the form only redirects.
+        ''machine.succeed("j=$(mktemp); t=$(curl -sf -c $j http://127.0.0.1:${toString webPort}/login | grep -o 'name=\"csrf_token\" value=\"[^\"]*' | cut -d'\"' -f4); curl -s -b $j --data-urlencode csrf_token=$t -d username=admin -d password=admin123 http://127.0.0.1:${toString webPort}/login | grep -q 'Wrong Username or Password'")''
       ]
       # The logout link is only drawn for a signed-in user; the login form has none.
       ++ lib.optionals (member != null) [
@@ -103,6 +106,11 @@ in
                    # Random and unhashed, so only the proxy signs in.
                    secrets.token_hex(32), p["sidebar"], locale, language, p["name"]),
               )
+
+          # The seeded admin's well-known password would let anyone the portal
+          # admits sign in through the app's own form as an admin.
+          db.execute("update user set password = ? where name = 'admin'",
+                     (secrets.token_hex(32),))
           db.commit()
         '';
       in
@@ -135,7 +143,8 @@ in
         systemd = {
           services = {
             # The header only signs in an account that exists, and Calibre-Web
-            # never creates one. Accounts that exist are never touched. After
+            # never creates one. Accounts that exist are never touched, except
+            # the seeded admin's password, replaced at every start. After
             # and Requires on the service order this behind its pre-start
             # migrations, which create the tables.
             ${accounts} = {
