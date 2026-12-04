@@ -60,6 +60,15 @@ in
           allowedUDPPorts = [ discoveryPort ];
         };
 
+        # It refuses any Host that is not an IP address as DNS rebinding,
+        # so the proxy sends its own address instead of the site's name.
+        services.nginx.virtualHosts.minidlna.locations."/" = {
+          recommendedProxySettings = lib.mkForce false;
+          extraConfig = ''
+            proxy_set_header Host 127.0.0.1:${toString webPort};
+          '';
+        };
+
         users.users.minidlna = {
           group = lib.mkForce media.group;
           extraGroups = [ "users" ];
