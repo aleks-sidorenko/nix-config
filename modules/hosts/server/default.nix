@@ -21,6 +21,7 @@ let
   };
   inherit (config.flake.nixosConfigurations.server.pkgs) unstable;
   minecraft = config.den.hosts.x86_64-linux.server.settings.services.minecraft-server;
+  autheliaUsers = config.den.hosts.x86_64-linux.server.settings.services.authelia.users;
   inherit (import ./_parity.nix { inherit lib; }) declarative withoutHook mounts;
 
   # server-vm stands in for server in CI; these are its only intended differences.
@@ -172,9 +173,95 @@ in
       "_"
     ];
     server-parity-firewall = same [ "firewall" ];
-    server-has-htpasswd = {
-      expr = s.sops.secrets ? service-ingress-htpasswd;
+    server-has-sso = {
+      expr = s.services.authelia.instances.main.enable;
       expected = true;
+    };
+    server-authelia-rules-from-vhosts = {
+      expr =
+        let
+          inherit (s.services.authelia.instances.main.settings.access_control) rules;
+          rulesOf = name: lib.filter (r: r.domain == [ "${name}.home.sidorenko.me" ]) rules;
+        in
+        lib.genAttrs [ "sonarr" "qbittorrent" "minidlna" "jellyfin" ] rulesOf;
+      expected =
+        let
+          admitAdmins = name: {
+            domain = [ "${name}.home.sidorenko.me" ];
+            policy = "one_factor";
+            subject = [ "group:admins" ];
+          };
+        in
+        {
+          sonarr = [
+            {
+              domain = [ "sonarr.home.sidorenko.me" ];
+              policy = "bypass";
+              resources = [ "^/api([/?].*)?$" ];
+            }
+            (admitAdmins "sonarr")
+          ];
+          qbittorrent = [ (admitAdmins "qbittorrent") ];
+          minidlna = [ (admitAdmins "minidlna") ];
+          jellyfin = [ ];
+        };
+    };
+    server-authelia-users = {
+      expr = builtins.fromJSON s.sops.templates."authelia-users.yml".content;
+      expected =
+        let
+          person = id: groups: {
+            displayname = autheliaUsers.${id}.identity.profile.displayName;
+            inherit (autheliaUsers.${id}.identity.profile) email;
+            inherit groups;
+            password = s.sops.placeholder."authelia-user-${id}-password";
+          };
+        in
+        {
+          users = {
+            alexander = person "alexander" [ "admins" ];
+            ruslana = person "ruslana" [ "family" ];
+            dima = person "dima" [ "family" ];
+          };
+        };
+    };
+    server-authelia-oidc-clients = {
+      expr =
+        let
+          main = s.services.authelia.instances.main;
+          action = ''{{ secret "${s.sops.secrets.authelia-sso-client-jellyfin.path}" | printf "$plaintext$%s" | quote }}'';
+          # The action stands where a quoted string would.
+          parsed = map (
+            f: builtins.fromJSON (lib.replaceStrings [ action ] [ ''"rendered"'' ] f.text)
+          ) main.settingsFiles;
+        in
+        {
+          clients = map (c: {
+            inherit (c)
+              client_id
+              redirect_uris
+              consent_mode
+              require_pkce
+              pkce_challenge_method
+              client_secret
+              ;
+          }) (lib.concatMap (p: p.identity_providers.oidc.clients) parsed);
+          inherit (main.secrets) oidcIssuerPrivateKeyFile oidcHmacSecretFile;
+        };
+      expected = {
+        clients = [
+          {
+            client_id = "jellyfin";
+            redirect_uris = [ "https://jellyfin.home.sidorenko.me/sso/OID/redirect/authelia" ];
+            consent_mode = "implicit";
+            require_pkce = true;
+            pkce_challenge_method = "S256";
+            client_secret = "rendered";
+          }
+        ];
+        oidcIssuerPrivateKeyFile = "/var/lib/authelia-main/keys/oidc.pem";
+        oidcHmacSecretFile = "/var/lib/authelia-main/keys/oidc-hmac";
+      };
     };
     server-parity-primary-groups = same [ "primaryGroups" ];
     # Losing these wipes saved connections on reboot and the box drops off the LAN.
@@ -196,8 +283,10 @@ in
       expected = true;
     };
     server-qbittorrent-vhost-auth = {
-      expr = s.services.nginx.virtualHosts.qbittorrent.basicAuthFile;
-      expected = s.sops.secrets.service-ingress-htpasswd.path;
+      expr =
+        lib.hasInfix "auth_request /internal/authelia/authz;"
+          s.services.nginx.virtualHosts.qbittorrent.locations."/".extraConfig;
+      expected = true;
     };
     server-parity-jellyfin-user = same [
       "users"
@@ -219,10 +308,12 @@ in
       "users"
       "calibre-web"
     ];
-    server-parity-calibre-web-vhost = same [
-      "vhosts"
-      "calibre"
-    ];
+    server-calibre-web-vhost-auth = {
+      expr =
+        lib.hasInfix "auth_request /internal/authelia/authz;"
+          s.services.nginx.virtualHosts.calibre.locations."/".extraConfig;
+      expected = true;
+    };
     server-parity-jellyfin-dirs = same [ "jellyfin" ];
     server-persists-jellyfin = persistsAll [ "/var/lib/jellyfin" ];
     server-persists-minidlna = persistsAll [ "/var/cache/minidlna" ];
@@ -351,12 +442,36 @@ in
     # Each earlier test pins one section; this catches a section none of them name.
     server-matches-master = {
       expr = lib.mapAttrs (k: _: (parityOf s).${k}) (removeAttrs master [ "secrets" ]);
-      expected = removeAttrs master [ "secrets" ];
+      # The sign-in portal is new since the snowfall tree, and Calibre-Web now
+      # sits behind it.
+      expected = lib.recursiveUpdate (removeAttrs master [ "secrets" ]) {
+        vhosts.calibre.auth = true;
+        vhosts.auth = {
+          auth = false;
+          default = false;
+          proxyPass = "http://127.0.0.1:9091";
+          proxyWebsockets = true;
+          serverName = "auth.home.sidorenko.me";
+        };
+      };
     };
     server-secrets-match-master = {
       expr = lib.sort lib.lessThan (parityOf s).secrets;
-      # The certificate's DNS token is new since the snowfall tree.
-      expected = lib.sort lib.lessThan (master.secrets ++ [ "service-ingress-acme-token" ]);
+      # The certificate's DNS token, the sign-in portal's secrets and
+      # Jellyfin's client secret are new since the snowfall tree; the ingress
+      # htpasswd is gone, which forward auth replaced.
+      expected = lib.sort lib.lessThan (
+        lib.remove "service-ingress-htpasswd" master.secrets
+        ++ [
+          "service-ingress-acme-token"
+          "service-authelia-smtp-password"
+          "authelia-user-alexander-password"
+          "authelia-user-dima-password"
+          "authelia-user-ruslana-password"
+          "authelia-sso-client-jellyfin"
+          "service-jellyfin-sso-client-secret"
+        ]
+      );
     };
     # The live box's state, exactly: a missing path comes up empty after the first
     # reboot, an extra one is state the live box never had.
@@ -364,6 +479,8 @@ in
       expr = lib.sort lib.lessThan persisted;
       expected = lib.sort lib.lessThan [
         "/var/lib/acme"
+        # New since the snowfall tree: the sign-in portal.
+        "/var/lib/authelia-main"
         "/var/lib/jellyfin"
         "/var/lib/minecraft"
         "/var/lib/sonarr"

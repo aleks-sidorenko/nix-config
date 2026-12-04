@@ -5,6 +5,26 @@
   lib,
   ...
 }:
+let
+  # The only place that knows where identities live. Files are read on
+  # first use, so a user without a key never needs that file.
+  identityOf =
+    name:
+    let
+      dir = ../identities + "/${name}";
+      read = file: lib.trim (builtins.readFile (dir + "/${file}"));
+    in
+    {
+      inherit name;
+      sshKeyFile = dir + "/ssh.pub";
+      sshKey = read "ssh.pub";
+      gpgKeyFile = dir + "/gpg.pub.asc";
+      gpgKeyId = read "gpg.key-id";
+      git = builtins.fromJSON (read "git.json");
+      profileFile = dir + "/profile.json";
+      profile = builtins.fromJSON (read "profile.json");
+    };
+in
 {
   imports = [
     inputs.den.flakeModules.dendritic
@@ -29,7 +49,7 @@
     identityType = lib.mkOption {
       type = lib.types.optionType;
       readOnly = true;
-      description = "Type of an entity's `identity`: a folder under identities/, loaded into its keys and git data.";
+      description = "Type of an entity's `identity`: a folder under identities/, loaded into its profile, keys and git data.";
     };
     hostsWith = lib.mkOption {
       type = lib.types.functionTo lib.types.raw;
@@ -39,25 +59,14 @@
   };
 
   config = {
+    evalTests.identity-profile-only = {
+      expr = (identityOf "dima").profile;
+      expected = builtins.fromJSON (builtins.readFile ../identities/dima/profile.json);
+    };
+
     isReservedKey = import ./_reserved-key.nix { inherit den; };
     settingsType = import ./_settings-type.nix { inherit den lib; };
-    # The only place that knows where identities live. Files are read on
-    # first use, so a user without a key never needs that file.
-    identityType = lib.types.coercedTo lib.types.str (
-      name:
-      let
-        dir = ../identities + "/${name}";
-        read = file: lib.trim (builtins.readFile (dir + "/${file}"));
-      in
-      {
-        inherit name;
-        sshKeyFile = dir + "/ssh.pub";
-        sshKey = read "ssh.pub";
-        gpgKeyFile = dir + "/gpg.pub.asc";
-        gpgKeyId = read "gpg.key-id";
-        git = builtins.fromJSON (read "git.json");
-      }
-    ) lib.types.raw;
+    identityType = lib.types.coercedTo lib.types.str identityOf lib.types.raw;
     hostsWith =
       aspect:
       lib.filterAttrs (_: host: host.hasAspect aspect) (lib.mergeAttrsList (lib.attrValues den.hosts));

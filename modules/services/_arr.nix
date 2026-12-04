@@ -1,11 +1,17 @@
 # What sonarr, radarr and prowlarr share.
 { den }:
 let
+  sso = import ./_sso.nix;
+
+  # The app checks its API key on these itself; mobile clients sign in with it.
+  apiBypass = "^/api([/?].*)?$";
+
   vhost = name: port: {
     inherit name port;
     # config.xml sets External authentication: the app authenticates nobody
     # and serves its API key to whoever asks.
-    requiresProxyAuth = true;
+    allowedGroups = [ sso.admins ];
+    authBypass = [ apiBypass ];
   };
 
   # An API key secret and a config.xml rendered from it, installed before each
@@ -75,6 +81,7 @@ let
       title,
       port,
       dataDir,
+      apiVersion,
       checks ? [ ],
       nixos,
     }:
@@ -82,9 +89,43 @@ let
       includes = [
         den.aspects.services.media
         den.aspects.security.sops
+        den.aspects.services.authelia
       ];
       persist.directories = [ dataDir ];
-      installChecks = [ ''machine.wait_for_unit("${name}.service")'' ] ++ checks;
+      # The page that hands out the API key stays behind sign-in; the API
+      # reaches the app, which refuses a request without the key. A Host
+      # header naming this site doesn't open the API of another guarded site;
+      # over HTTP/2 curl would replace it with the request target's name.
+      installChecks =
+        { config, ... }:
+        let
+          serverNameOf = vhost: config.services.nginx.virtualHosts.${vhost}.serverName;
+          own = serverNameOf name;
+          api = "/api/${apiVersion}/system/status";
+          statusIs =
+            code: site: args:
+            "machine.wait_until_succeeds(${builtins.toJSON ''[ "$(curl -sk -o /dev/null -w '%{http_code}' --resolve ${site}:443:127.0.0.1 ${args})" = ${toString code} ]''})";
+          others = builtins.filter (
+            v:
+            v.name != name
+            && v.allowedGroups != [ ]
+            && builtins.all (r: builtins.match r api == null) v.authBypass
+          ) config.ingress.vhosts;
+          spoofing =
+            v:
+            let
+              site = serverNameOf v.name;
+            in
+            statusIs 302 site
+              "--http1.1 --request-target https://${site}${api} -H 'Host: ${own}' https://${site}/";
+        in
+        [
+          ''machine.wait_for_unit("${name}.service")''
+          (statusIs 302 own "https://${own}/initialize.json")
+          (statusIs 401 own "https://${own}${api}")
+        ]
+        ++ map spoofing others
+        ++ checks;
       vhosts = [ (vhost name port) ];
       nixos =
         { host, ... }:
@@ -108,7 +149,7 @@ let
     };
 in
 {
-  inherit aspect;
+  inherit aspect apiBypass;
 
   # sonarr and radarr, each managing one media category.
   manager =
@@ -128,6 +169,7 @@ in
         port
         dataDir
         ;
+      apiVersion = "v3";
       nixos =
         media:
         { pkgs, ... }:
