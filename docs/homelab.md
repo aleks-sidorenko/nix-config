@@ -59,9 +59,9 @@ test guest; CI install-tests it in place of `server`.
   only signs in an account that exists, so `calibre-web-accounts` adds one
   for each `services.authelia.users` entry after the first start (admin role
   for `admins`, viewer and download otherwise) and never touches an existing
-  account. A fresh install also has Calibre-Web's default `admin`/`admin123`
-  account, and `/login` is not header-gated: change its password or delete it
-  in the admin page.
+  account. The one exception is Calibre-Web's seeded `admin`: `/login` is
+  not header-gated, so every start replaces its default `admin123` with a
+  random password no one can type.
 - **Minecraft**: operators, whitelist, difficulty and gamerules are settings
   in `modules/hosts/home-servers.nix`; gamerules apply through a datapack on
   world load. The heap is 2 GB.
