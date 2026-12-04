@@ -81,10 +81,6 @@
               nix-tree
               nvd
 
-              # pdf; pdfcpu cannot downsample images, so shrinking needs gs
-              ghostscript
-              pdfcpu
-
               # processes
               procs
               viddy
