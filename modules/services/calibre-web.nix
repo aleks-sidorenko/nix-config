@@ -83,9 +83,13 @@ in
       in
       [
         ''machine.wait_for_unit("calibre-web.service")''
+        # The unit is active before the server listens.
+        "machine.wait_for_open_port(${toString webPort})"
         # Straight to the backend: through the portal the visitor is already
-        # signed in, and the form only redirects.
-        ''machine.succeed("j=$(mktemp); t=$(curl -sf -c $j http://127.0.0.1:${toString webPort}/login | grep -o 'name=\"csrf_token\" value=\"[^\"]*' | cut -d'\"' -f4); curl -s -b $j --data-urlencode csrf_token=$t -d username=admin -d password=admin123 http://127.0.0.1:${toString webPort}/login | grep -q 'Wrong Username or Password'")''
+        # signed in, and the form only redirects. A sign-in redirects and a
+        # bad token answers 400; a refused password draws the form again.
+        ''machine.succeed("j=$(mktemp); t=$(curl -sf -c $j http://127.0.0.1:${toString webPort}/login | grep -o 'name=\"csrf_token\" value=\"[^\"]*' | cut -d'\"' -f4); [ \"$(curl -s -o /dev/null -w '%{http_code}' -b $j --data-urlencode csrf_token=$t -d username=admin -d password=admin123 http://127.0.0.1:${toString webPort}/login)\" = 200 ]")''
+        ''machine.succeed("journalctl -u calibre-web.service | grep -q 'Login failed for user \"admin\"'")''
       ]
       # The logout link is only drawn for a signed-in user; the login form has none.
       ++ lib.optionals (member != null) [
