@@ -443,8 +443,12 @@ in
     server-matches-master = {
       expr = lib.mapAttrs (k: _: (parityOf s).${k}) (removeAttrs master [ "secrets" ]);
       # The sign-in portal is new since the snowfall tree, and Calibre-Web now
-      # sits behind it.
+      # sits behind it, with an account per person added at each start.
       expected = lib.recursiveUpdate (removeAttrs master [ "secrets" ]) {
+        unitFields.calibre-web.ExecStartPre = [
+          master.unitFields.calibre-web.ExecStartPre
+          "/nix/store/sqlite-${config.flake.nixosConfigurations.server.pkgs.sqlite.version}-bin/bin/sqlite3 -bail /var/lib/calibre-web/app.db \".read /nix/store/calibre-web-accounts.sql\""
+        ];
         vhosts.calibre.auth = true;
         vhosts.auth = {
           auth = false;

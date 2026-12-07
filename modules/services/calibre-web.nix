@@ -15,12 +15,40 @@ let
   webPort = 8083;
   dataDir = "/var/lib/calibre-web";
   user = "calibre-web";
-  accounts = "calibre-web-accounts";
   # Values of the role and sidebar flags in cps/constants.py: ADMIN_USER_ROLES
   # (every role but anonymous), ROLE_DOWNLOAD | ROLE_VIEWER, ADMIN_USER_SIDEBAR.
   adminRole = 479;
   memberRole = 258;
   sidebar = 262143;
+  # The header only signs in an account that exists, and Calibre-Web never
+  # creates one: each person gets one, its password random and unhashed so
+  # only the proxy signs it in. Existing accounts are left alone, except the
+  # seeded admin, whose well-known password would let anyone the portal
+  # admits sign in as an admin through the app's own form. The app fills the
+  # locale columns in Python rather than in the schema; a NULL there hides
+  # every book.
+  accountsSql =
+    users:
+    let
+      quote = s: "'${lib.replaceStrings [ "'" ] [ "''" ] s}'";
+      role = u: toString (if lib.elem sso.admins u.groups then adminRole else memberRole);
+      add = id: u: ''
+        insert into user (name, email, role, password, sidebar_view, kindle_mail,
+          locale, default_language, denied_tags, allowed_tags, denied_column_value,
+          allowed_column_value, view_settings, kobo_only_shelves_sync)
+        select ${quote id}, ${quote u.identity.profile.email}, ${role u}, hex(randomblob(32)),
+          ${toString sidebar}, ''', coalesce(config_default_locale, 'en'),
+          coalesce(config_default_language, 'all'), ''', ''', ''', ''', '{}', 0
+        from settings
+        where not exists (select 1 from user where lower(name) = lower(${quote id}));
+      '';
+    in
+    ''
+      begin;
+      ${lib.concatStrings (lib.mapAttrsToList add users)}
+      update user set password = hex(randomblob(32)) where name = 'admin';
+      commit;
+    '';
   libraryDirOf =
     host:
     let
@@ -55,7 +83,6 @@ in
       in
       [
         ''machine.wait_for_unit("calibre-web.service")''
-        ''machine.wait_for_unit("${accounts}.service")''
         # Straight to the backend: through the portal the visitor is already
         # signed in, and the form only redirects.
         ''machine.succeed("j=$(mktemp); t=$(curl -sf -c $j http://127.0.0.1:${toString webPort}/login | grep -o 'name=\"csrf_token\" value=\"[^\"]*' | cut -d'\"' -f4); curl -s -b $j --data-urlencode csrf_token=$t -d username=admin -d password=admin123 http://127.0.0.1:${toString webPort}/login | grep -q 'Wrong Username or Password'")''
@@ -81,38 +108,6 @@ in
       let
         media = import ./_media.nix host;
         libraryDir = libraryDirOf host;
-        accountsScript = pkgs.writeText "${accounts}.py" ''
-          import json, secrets, sqlite3, sys
-
-          people = json.loads(sys.argv[1])
-          db = sqlite3.connect(sys.argv[2], timeout=30)
-
-          # Columns the app fills in Python rather than in the schema; a NULL
-          # in them breaks the home page and hides every book.
-          locale, language = db.execute(
-              "select coalesce(config_default_locale, 'en'),"
-              " coalesce(config_default_language, 'all') from settings"
-          ).fetchone()
-
-          for p in people:
-              db.execute(
-                  "insert into user (name, email, role, password, sidebar_view,"
-                  " kindle_mail, locale, default_language, denied_tags, allowed_tags,"
-                  " denied_column_value, allowed_column_value, view_settings,"
-                  " kobo_only_shelves_sync)"
-                  " select ?, ?, ?, ?, ?, ''', ?, ?, ''', ''', ''', ''', '{}', 0"
-                  " where not exists (select 1 from user where lower(name) = lower(?))",
-                  (p["name"], p["email"], p["role"],
-                   # Random and unhashed, so only the proxy signs in.
-                   secrets.token_hex(32), p["sidebar"], locale, language, p["name"]),
-              )
-
-          # The seeded admin's well-known password would let anyone the portal
-          # admits sign in through the app's own form as an admin.
-          db.execute("update user set password = ? where name = 'admin'",
-                     (secrets.token_hex(32),))
-          db.commit()
-        '';
       in
       {
 
@@ -142,37 +137,10 @@ in
 
         systemd = {
           services = {
-            # The header only signs in an account that exists, and Calibre-Web
-            # never creates one. Accounts that exist are never touched, except
-            # the seeded admin's password, replaced at every start. After
-            # and Requires on the service order this behind its pre-start
-            # migrations, which create the tables.
-            ${accounts} = {
-              description = "Create Calibre-Web accounts for the household";
-              after = [ "calibre-web.service" ];
-              requires = [ "calibre-web.service" ];
-              wantedBy = [ "multi-user.target" ];
-              serviceConfig = {
-                Type = "oneshot";
-                RemainAfterExit = true;
-                User = user;
-                Group = media.group;
-              };
-              script = ''
-                ${pkgs.python3}/bin/python3 ${accountsScript} ${
-                  lib.escapeShellArg (
-                    builtins.toJSON (
-                      lib.mapAttrsToList (id: u: {
-                        name = id;
-                        inherit (u.identity.profile) email;
-                        role = if lib.elem sso.admins u.groups then adminRole else memberRole;
-                        inherit sidebar;
-                      }) host.settings.services.authelia.users
-                    )
-                  )
-                } ${dataDir}/app.db
-              '';
-            };
+            # After upstream's step, whose migrations create the tables.
+            calibre-web.serviceConfig.ExecStartPre = lib.mkAfter [
+              "${pkgs.sqlite}/bin/sqlite3 -bail ${dataDir}/app.db \".read ${pkgs.writeText "calibre-web-accounts.sql" (accountsSql host.settings.services.authelia.users)}\""
+            ];
 
             # A separate oneshot rather than a preStart: upstream's ExecStartPre
             # checks metadata.db, and ours must run before it.
@@ -235,24 +203,28 @@ in
         (
           name: host:
           let
-            c = config.flake.nixosConfigurations.${name}.config;
-            script = c.systemd.services.${accounts}.script;
+            steps =
+              config.flake.nixosConfigurations.${name}.config.systemd.services.calibre-web.serviceConfig.ExecStartPre;
             users = host.settings.services.authelia.users;
+            sql = accountsSql users;
           in
           {
-            requires = c.systemd.services.${accounts}.requires;
-            everyone = lib.all (id: lib.hasInfix ''"name":"${id}"'' script) (lib.attrNames users);
+            # Upstream's migrations run first.
+            last = lib.length steps > 1 && lib.hasInfix "calibre-web-accounts.sql" (lib.last steps);
+            everyone = lib.all (id: lib.hasInfix "select '${id}', " sql) (lib.attrNames users);
             admins = lib.all (
               id:
-              lib.hasInfix ''"name":"${id}","role":${toString adminRole}'' script
+              lib.hasInfix "select '${id}', '${users.${id}.identity.profile.email}', ${toString adminRole}," sql
               == lib.elem sso.admins users.${id}.groups
             ) (lib.attrNames users);
+            seededAdmin = lib.hasInfix "where name = 'admin'" sql;
           }
         )
         {
-          requires = [ "calibre-web.service" ];
+          last = true;
           everyone = true;
           admins = true;
+          seededAdmin = true;
         };
   };
 }

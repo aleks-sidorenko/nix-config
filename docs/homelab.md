@@ -56,10 +56,9 @@ test guest; CI install-tests it in place of `server`.
   goes through the proxy.
 - **Calibre-Web** keeps its library at `/data/media/Books` and creates an
   empty one on first start. It trusts the proxy's `Remote-User` header, but
-  only signs in an account that exists, so `calibre-web-accounts` adds one
-  for each `services.authelia.users` entry after the first start (admin role
-  for `admins`, viewer and download otherwise) and never touches an existing
-  account. The one exception is Calibre-Web's seeded `admin`: `/login` is
+  only signs in an account that exists, so every start adds one for each
+  `services.authelia.users` entry (admin role for `admins`, viewer and
+  download otherwise) and never touches an existing account. The one exception is Calibre-Web's seeded `admin`: `/login` is
   not header-gated, so every start replaces its default `admin123` with a
   random password no one can type.
 - **Minecraft**: operators, whitelist, difficulty and gamerules are settings
