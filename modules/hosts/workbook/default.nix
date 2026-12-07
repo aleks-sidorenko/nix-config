@@ -626,6 +626,7 @@ in
         "slack"
         "telegram"
         "viber"
+        "whatsapp"
         "zoom"
       ];
       expected = [ ];
