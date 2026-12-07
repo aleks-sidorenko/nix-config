@@ -38,10 +38,7 @@ in
       let
         media = import ./_media.nix host;
         inherit (media) group;
-        downloadCategories = [
-          media.categories.movies
-          media.categories.series
-        ];
+        downloadCategories = lib.attrValues media.categories;
 
         # Its password is the `service-qbittorrent-<user>-password` secret.
         webUser = host.primaryUser;
