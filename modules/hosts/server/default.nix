@@ -20,8 +20,7 @@ let
     expected = true;
   };
   inherit (config.flake.nixosConfigurations.server.pkgs) unstable;
-  minecraft = config.den.hosts.x86_64-linux.server.settings.services.minecraft-server;
-  autheliaUsers = config.den.hosts.x86_64-linux.server.settings.services.authelia.users;
+  inherit (config.den.hosts.x86_64-linux.server.settings.services) minecraft-server authelia;
   inherit (import ./_parity.nix { inherit lib; }) declarative withoutHook mounts;
 
   # server-vm stands in for server in CI; these are its only intended differences.
@@ -211,8 +210,8 @@ in
       expected =
         let
           person = id: groups: {
-            displayname = autheliaUsers.${id}.identity.profile.displayName;
-            inherit (autheliaUsers.${id}.identity.profile) email;
+            displayname = authelia.users.${id}.identity.profile.displayName;
+            inherit (authelia.users.${id}.identity.profile) email;
             inherit groups;
             password = s.sops.placeholder."authelia-user-${id}-password";
           };
@@ -403,7 +402,7 @@ in
         ops = lib.importJSON (builtins.toFile "ops.json" s.environment.etc."minecraft/ops.json".text);
         difficulty = s.services.minecraft-server.serverProperties.difficulty;
         whitelist = s.services.minecraft-server.serverProperties.white-list;
-        inherit (minecraft) gamerules;
+        inherit (minecraft-server) gamerules;
         inherit (s.services.minecraft-server) jvmOpts;
         datapackInstalled = lib.hasInfix "datapacks/nix-gamerules" s.systemd.services.minecraft-server.preStart;
         firewall = {
