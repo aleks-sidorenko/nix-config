@@ -16,15 +16,19 @@ identities/
     gpg.key-id    # GPG key ID exposed as the SSH key (gpg-agent acts as ssh-agent)
     ssh.pub       # SSH public key (the GPG authentication subkey, OpenSSH format)
     git.json      # { name, email, githubAccounts }; read by the dev aspects, only needed by users that include them
+    profile.json  # { displayName, email }; the person, used for sign-in
 ```
 
 ## Adding a person
 
 1. `cp -r identities/alexander identities/<name>`
-2. Replace all three files with the new person's public key material.
+2. Replace every file with the new person's public key material.
 3. If their account username differs from `<name>` (same human, different
    account), set `identity = "<name>";` on that user's entry,
    `den.hosts.<system>.<host>.users.<user>`.
+
+Someone who only signs in, with no account on any host, needs only
+`profile.json`.
 
 Host `authorizedKeys` pick it up automatically. Every user on a host needs a
 folder with an `ssh.pub` for now: the SSH aspect reads it for each account and

@@ -100,7 +100,7 @@ in
   };
   vhosts = mapAttrs (_: v: {
     inherit (v) serverName default;
-    auth = v.basicAuthFile != null;
+    auth = builtins.length (split "auth_request" (v.locations."/".extraConfig or "")) > 1;
     proxyPass = v.locations."/".proxyPass or null;
     proxyWebsockets = v.locations."/".proxyWebsockets or false;
   }) c.services.nginx.virtualHosts;

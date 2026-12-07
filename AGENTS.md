@@ -80,7 +80,8 @@ without breaking another.
 | Data many aspects contribute and one collects | quirk | `den.quirks.<name>` beside the collecting aspect; values may be `{ host, ... }:` or `{ config, ... }:`; the ones in use follow |
 | State kept across reboots | `persist` quirk | `persist.directories` / `persist.files` in the aspect |
 | Throwaway state the guard must accept | `persist` quirk | `persist.ignore` in the aspect |
-| A service nginx proxies to | `vhosts` quirk | `vhosts = [ { name; port; … } ];` in the aspect; served at `<name>.<public>`, the `system.networking.domains.public` setting (`modules/system/networking/default.nix`) |
+| A service nginx proxies to | `vhosts` quirk | `vhosts = [ { name; port; … } ];` in the aspect; served at `<name>.<public>`, the `system.networking.domains.public` setting (`modules/system/networking/default.nix`). `allowedGroups` (groups from `modules/services/_sso.nix`) puts it behind sign-in, and the aspect includes `services.authelia`; `authBypass` lists path regexes that skip it |
+| An app signing in through the portal over OpenID Connect | `sso-clients` quirk | an Authelia client in the aspect, its secret as `secretKey` (a sops key), and the aspect includes `services.authelia` (`modules/services/jellyfin.nix`) |
 | A public DNS name for a service | `published-names` quirk | FQDNs in the aspect; the `dns` stack points them at the host's tailnet address on deployed hosts (`modules/infra/dns.nix`) |
 | A host's fixed LAN address and MAC | setting | `settings.system.networking.lan = { address; mac; };` on the host (`modules/system/networking/lan.nix`); any deployed host setting it gets a lease automatically (`system.networking.lan` contributes `lan-leases` to the `router` stack) (static DHCP lease, split-horizon records) |
 | Offsite backup paths or excludes | `backup` quirk | `backup = { paths; exclude; };` in the aspect (`modules/services/restic.nix`) |
@@ -91,7 +92,7 @@ without breaking another.
 | Host identity and its tests | host module | `modules/hosts/<host>/default.nix` (`_` helpers beside it) |
 | Values several hosts share | module setting those hosts | `modules/hosts/<group>.nix`, e.g. `home-servers.nix` sets `server` and `server-vm` |
 | Flake outputs, checks, tooling | flake-parts module | `modules/flake/<name>.nix` |
-| A program of our own (scripts, a derivation with no host data) | package | `packages/<name>/package.nix` in callPackage form, with its tests as `checkPhase`; `modules/flake/packages.nix` exposes every folder as `packages.<system>.<name>`, `checks.<system>.package-<name>` and `overlays.default`. The aspect that installs it adds the overlay (`modules/cli/media.nix`). Packages take each other as callPackage arguments. Scripts log with `log`, `warn`, `die` and `confirm` from the `shell-lib` package (`source ${shell-lib}`, `packages/bootstrap/package.nix`) |
+| A program of our own (scripts, a derivation with no host data) | package | `packages/<name>/package.nix` in callPackage form, with its tests as `checkPhase`; `modules/flake/packages.nix` exposes every folder as `packages.<system>.<name>`, `checks.<system>.package-<name>` and `overlays.default`. The aspect that installs it adds the overlay as `os.nixpkgs.overlays = [ config.packagesOverlay ];` (`modules/cli/media.nix`); `config.flake.overlays` read from a NixOS host recurses. Packages take each other as callPackage arguments. Scripts log with `log`, `warn`, `die` and `confirm` from the `shell-lib` package (`source ${shell-lib}`, `packages/bootstrap/package.nix`) |
 | A helper one folder uses | `_`-prefixed file | beside its readers, e.g. `modules/services/_media.nix` |
 | A helper several folders use | read-only option | declared by the module that owns it, e.g. `config.installTests` (`modules/flake/install-tests.nix`), `config.isReservedKey` (`modules/den.nix`) |
 | Names the aspects of one category must agree on | `_`-prefixed helper | `modules/<category>/_<name>.nix`, e.g. `modules/storage/_layout.nix` (disk label, subvolume names); data crossing categories goes through quirks, settings or host options |
@@ -138,7 +139,7 @@ it, never write the path.
   anything starting `__`, `settings`, `stack`, any class (`nixos darwin
   homeManager os user hjem maid wsl terranix`), any quirk
   (`persist installChecks vhosts backup tailnet-tags
-  published-names lan-leases`). Declaring a new
+  published-names lan-leases sso-clients`). Declaring a new
   quirk or class reserves its name too.
 - Include named aspects (`den.aspects.system.nix`), never inline modules in
   `includes`.
@@ -163,7 +164,10 @@ Stage new files (`git add`) before `just check`.
    state: `persist.ignore = [ … ];`. Every non-empty entry under `/var/lib` or
    `/var/cache` the service writes must be one or the other.
    A proxied service: `vhosts = [ { name = "…"; port = …; } ];` (optional
-   `requiresProxyAuth`, `proxyWebsockets`, `clientMaxBodySize`, `locations`).
+   `allowedGroups`, `authBypass`, `proxyWebsockets`, `clientMaxBodySize`,
+   `locations`). A site with `allowedGroups` admits only signed-in members
+   of those groups; its aspect includes `services.authelia`, or the host
+   fails to build.
    Offsite backup: `backup = { paths = [ … ]; exclude = [ … ]; };`, or
    `backup = { host, ... }: { … };` when it depends on the host (a quirk value
    may be a function den calls per host; see `modules/services/calibre-web.nix`),
@@ -251,9 +255,9 @@ Stage new files (`git add`) before `just check`.
    `system.locale.timeZone`, `system.stylix.flavor` and `wallpaper`,
    `system.networking.domains`, `system.networking.lan.{address,mac}`,
    `system.networking.wifi.ssid`, `services.media.root`,
-   `services.restic.bucketUrl`, minecraft's `ops`, `whitelist`, `gamerules`,
-   `serverProperties`). Read only your own aspect's settings, or those of an
-   aspect you include.
+   `services.restic.bucketUrl`, `services.authelia.users` and `smtp`,
+   minecraft's `ops`, `whitelist`, `gamerules`, `serverProperties`). Read
+   only your own aspect's settings, or those of an aspect you include.
 2. Read in a class body: `host.settings.<category>.<feature>.<name>`.
 3. Override per host: `settings.<category>.<feature>.<name> = …;` on the
    `den.hosts.<system>.<host>` entry.

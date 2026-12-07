@@ -5,14 +5,13 @@
   ...
 }:
 let
-  realHosts =
-    aspect:
-    lib.filterAttrs (name: _: config.flake.nixosConfigurations ? ${name}) (config.hostsWith aspect);
+  realHosts = import ./_real-hosts.nix { inherit config lib; };
 
   withDefaults =
     vhost:
     {
-      requiresProxyAuth = false;
+      allowedGroups = [ ];
+      authBypass = [ ];
       proxyWebsockets = true;
       clientMaxBodySize = "10m";
       locations = { };
@@ -20,19 +19,14 @@ let
     // vhost;
 
   # Backends start slowly, so a vhost is polled until it answers. Only an
-  # unreachable ingress (000) or a failing backend (5xx) is wrong; a vhost
-  # that needs proxy auth must refuse a request carrying no credentials.
+  # unreachable ingress (000) or a failing backend (5xx) is wrong; a guarded
+  # site's redirect to sign-in passes, and its guard checks its own refusals.
   checkFor =
-    serverName: requiresProxyAuth:
+    serverName:
     let
       status = "curl -sk -o /dev/null -w '%{http_code}' --resolve ${serverName}:443:127.0.0.1 https://${serverName}/";
-      command =
-        if requiresProxyAuth then
-          ''[ "$(${status})" = 401 ]''
-        else
-          ''c=$(${status}); [ "$c" -gt 0 ] && [ "$c" -lt 500 ]'';
     in
-    "machine.wait_until_succeeds(${builtins.toJSON command})";
+    "machine.wait_until_succeeds(${builtins.toJSON ''c=$(${status}); [ "$c" -gt 0 ] && [ "$c" -lt 500 ]''})";
 
   redirectCheckFor =
     serverName:
@@ -48,9 +42,25 @@ let
 
   # Without the catch-all, which serves no name.
   served = config: removeAttrs config.services.nginx.virtualHosts [ "_" ];
+
+  # Guarded vhosts with a location that serves without asking who signed in:
+  # the apps behind them trust the proxy alone, so it would be open to anyone.
+  unguarded =
+    config:
+    map (v: v.name) (
+      lib.filter (
+        v:
+        v.allowedGroups != [ ]
+        && lib.any (
+          path:
+          !lib.hasInfix "auth_request "
+            config.services.nginx.virtualHosts.${v.name}.locations.${path}.extraConfig
+        ) ([ "/" ] ++ lib.attrNames v.locations)
+      ) config.ingress.vhosts
+    );
 in
 {
-  den.quirks.vhosts.description = "Services nginx proxies to: { name; port; requiresProxyAuth ? false; proxyWebsockets ? true; clientMaxBodySize ? \"10m\"; locations ? { }; }, served at `<name>.<public>`, the `system.networking.domains.public` setting.";
+  den.quirks.vhosts.description = "Services nginx proxies to: { name; port; allowedGroups ? [ ]; authBypass ? [ ]; proxyWebsockets ? true; clientMaxBodySize ? \"10m\"; locations ? { }; }, served at `<name>.<public>`, the `system.networking.domains.public` setting. A site with `allowedGroups` admits only those groups' members, signed in through `services.authelia`, which the aspect includes; `authBypass` lists the path regexes it admits anyone to. `[ ]` leaves the site open.";
 
   den.aspects.services.nginx = {
     # Ingress is scoped to the tailnet interface.
@@ -71,7 +81,7 @@ in
       { config, ... }:
       lib.concatLists (
         lib.mapAttrsToList (_: vhost: [
-          (checkFor vhost.serverName (vhost.basicAuthFile != null))
+          (checkFor vhost.serverName)
           (redirectCheckFor vhost.serverName)
         ]) (served config)
       )
@@ -90,67 +100,71 @@ in
         ...
       }:
       let
-        published = map withDefaults vhosts;
-        htpasswd = config.sops.secrets."service-ingress-htpasswd".path;
         inherit (host.settings.system.networking.domains) public;
       in
       {
-        # listToAttrs would keep one of two same-named vhosts and drop the other.
-        assertions = [
-          {
-            assertion = duplicateNames vhosts == [ ];
-            message = "vhosts: ${lib.concatStringsSep ", " (duplicateNames vhosts)} contributed more than once; vhost names must be unique.";
-          }
-        ];
-
-        # Always declared, so a host can't gain an auth-requiring vhost without it.
-        sops.secrets."service-ingress-htpasswd" = {
-          owner = config.services.nginx.user;
-          inherit (config.services.nginx) group;
-          mode = "0400";
+        options.ingress.vhosts = lib.mkOption {
+          type = lib.types.listOf lib.types.raw;
+          readOnly = true;
+          internal = true;
+          description = "The `vhosts` quirk's entries with their defaults, for the aspects that guard them.";
         };
 
-        # Read by systemd's LoadCredential, so root-owned is enough.
-        sops.secrets."service-ingress-acme-token" = { };
+        config = {
+          ingress.vhosts = map withDefaults vhosts;
 
-        # One wildcard over every site: the issuer never reaches the host, and
-        # the certificate log names no service.
-        security.acme = {
-          acceptTerms = true;
-          certs.${public} = {
-            extraDomainNames = [ "*.${public}" ];
-            dnsProvider = "cloudflare";
-            # A fixed wait instead of lego's propagation checks: they query over
-            # UDP from the host, and uplinks that intercept port 53 answer from a
-            # resolver that has cached the challenge name's NXDOMAIN.
-            extraLegoFlags = [
-              "--dns.propagation-wait"
-              "60s"
-            ];
-            credentialFiles.CF_DNS_API_TOKEN_FILE = config.sops.secrets."service-ingress-acme-token".path;
-            inherit (config.services.nginx) group;
+          assertions = [
+            # listToAttrs would keep one of two same-named vhosts and drop the other.
+            {
+              assertion = duplicateNames vhosts == [ ];
+              message = "vhosts: ${lib.concatStringsSep ", " (duplicateNames vhosts)} contributed more than once; vhost names must be unique.";
+            }
+            {
+              assertion = unguarded config == [ ];
+              message = "vhosts: ${lib.concatStringsSep ", " (unguarded config)} admit only some groups, but nothing checks who signed in; include services.authelia.";
+            }
+          ];
+
+          # Read by systemd's LoadCredential, so root-owned is enough.
+          sops.secrets."service-ingress-acme-token" = { };
+
+          # One wildcard over every site: the issuer never reaches the host, and
+          # the certificate log names no service.
+          security.acme = {
+            acceptTerms = true;
+            certs.${public} = {
+              extraDomainNames = [ "*.${public}" ];
+              dnsProvider = "cloudflare";
+              # A fixed wait instead of lego's propagation checks: they query over
+              # UDP from the host, and uplinks that intercept port 53 answer from a
+              # resolver that has cached the challenge name's NXDOMAIN.
+              extraLegoFlags = [
+                "--dns.propagation-wait"
+                "60s"
+              ];
+              credentialFiles.CF_DNS_API_TOKEN_FILE = config.sops.secrets."service-ingress-acme-token".path;
+              inherit (config.services.nginx) group;
+            };
           };
-        };
 
-        services.nginx = {
-          enable = true;
-          recommendedTlsSettings = true;
-          recommendedOptimisation = true;
-          recommendedGzipSettings = true;
+          services.nginx = {
+            enable = true;
+            recommendedTlsSettings = true;
+            recommendedOptimisation = true;
+            recommendedGzipSettings = true;
 
-          proxyTimeout = "600s";
+            proxyTimeout = "600s";
 
-          appendHttpConfig = ''
-            proxy_headers_hash_max_size 1024;
-            proxy_headers_hash_bucket_size 128;
-          '';
+            appendHttpConfig = ''
+              proxy_headers_hash_max_size 1024;
+              proxy_headers_hash_bucket_size 128;
+            '';
 
-          virtualHosts =
-            lib.listToAttrs (
-              map (
-                vhost:
-                lib.nameValuePair vhost.name (
-                  {
+            virtualHosts =
+              lib.listToAttrs (
+                map (
+                  vhost:
+                  lib.nameValuePair vhost.name {
                     serverName = "${vhost.name}.${public}";
                     useACMEHost = public;
                     forceSSL = true;
@@ -168,36 +182,35 @@ in
                       };
                     };
                   }
-                  // lib.optionalAttrs vhost.requiresProxyAuth { basicAuthFile = htpasswd; }
-                )
-              ) published
-            )
-            // {
-              # An unmatched Host would otherwise fall through to whichever vhost
-              # nginx defines first, silently serving the wrong service. 444 closes
-              # the connection without a response, so a stale name fails visibly.
-              "_" = {
-                default = true;
-                rejectSSL = true;
-                extraConfig = "return 444;";
+                ) config.ingress.vhosts
+              )
+              // {
+                # An unmatched Host would otherwise fall through to whichever vhost
+                # nginx defines first, silently serving the wrong service. 444 closes
+                # the connection without a response, so a stale name fails visibly.
+                "_" = {
+                  default = true;
+                  rejectSSL = true;
+                  extraConfig = "return 444;";
+                };
               };
-            };
-        };
+          };
 
-        # Split-horizon LAN DNS points the service names at this host's LAN
-        # address, so the LAN reaches nginx directly and the ports are open on
-        # every interface. Proxy-auth sites rely on basic auth there too; 80
-        # only redirects to 443.
-        networking.firewall.allowedTCPPorts = [
-          80
-          443
-        ];
+          # Split-horizon LAN DNS points the service names at this host's LAN
+          # address, so the LAN reaches nginx directly and the ports are open on
+          # every interface. Guarded sites rely on forward auth there too; 80
+          # only redirects to 443.
+          networking.firewall.allowedTCPPorts = [
+            80
+            443
+          ];
 
-        installTest.extraConfig = {
-          environment.systemPackages = [ pkgs.curl ];
-          # No network to order over; nginx serves the self-signed placeholder.
-          systemd.services."acme-order-renew-${public}".enable = lib.mkForce false;
-          systemd.timers."acme-renew-${public}".enable = lib.mkForce false;
+          installTest.extraConfig = {
+            environment.systemPackages = [ pkgs.curl ];
+            # No network to order over; nginx serves the self-signed placeholder.
+            systemd.services."acme-order-renew-${public}".enable = lib.mkForce false;
+            systemd.timers."acme-renew-${public}".enable = lib.mkForce false;
+          };
         };
       };
   };
@@ -214,18 +227,79 @@ in
 
     nginx-vhost-checks = {
       expr = [
-        (checkFor "open.example.test" false)
-        (checkFor "guarded.example.test" true)
+        (checkFor "open.example.test")
         (redirectCheckFor "open.example.test")
         rejectCheck
       ];
       expected = [
         ''machine.wait_until_succeeds("c=$(curl -sk -o /dev/null -w '%{http_code}' --resolve open.example.test:443:127.0.0.1 https://open.example.test/); [ \"$c\" -gt 0 ] && [ \"$c\" -lt 500 ]")''
-        ''machine.wait_until_succeeds("[ \"$(curl -sk -o /dev/null -w '%{http_code}' --resolve guarded.example.test:443:127.0.0.1 https://guarded.example.test/)\" = 401 ]")''
         ''machine.succeed("[ \"$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: open.example.test' http://127.0.0.1/)\" = 301 ]")''
         ''assert machine.execute("curl -sk --resolve unknown.invalid:443:127.0.0.1 https://unknown.invalid/")[0] == 35''
       ];
     };
+
+    nginx-unguarded-vhosts = {
+      expr = unguarded {
+        ingress.vhosts = map withDefaults [
+          {
+            name = "open";
+            port = 1;
+          }
+          {
+            name = "guarded";
+            port = 2;
+            allowedGroups = [ "g" ];
+          }
+          {
+            name = "half";
+            port = 3;
+            allowedGroups = [ "g" ];
+            locations."/extra" = { };
+          }
+          {
+            name = "bare";
+            port = 4;
+            allowedGroups = [ "g" ];
+          }
+        ];
+        services.nginx.virtualHosts = {
+          open.locations."/".extraConfig = "";
+          guarded.locations."/".extraConfig = "auth_request /authz;\n";
+          half.locations = {
+            "/".extraConfig = "auth_request /authz;\n";
+            "/extra".extraConfig = "";
+          };
+          bare.locations."/".extraConfig = "proxy_buffering off;\n";
+        };
+      };
+      expected = [
+        "half"
+        "bare"
+      ];
+    };
+
+    nginx-no-basic-auth =
+      config.perHost (realHosts den.aspects.services.nginx)
+        (
+          name: _:
+          let
+            c = config.flake.nixosConfigurations.${name}.config;
+          in
+          {
+            basicAuth = lib.attrNames (
+              lib.filterAttrs (_: v: v.basicAuthFile != null) c.services.nginx.virtualHosts
+            );
+            htpasswd = c.sops.secrets ? service-ingress-htpasswd;
+          }
+        )
+        {
+          basicAuth = [ ];
+          htpasswd = false;
+        };
+
+    nginx-forward-auth = config.perHost (realHosts den.aspects.services.nginx) (
+      name: _: unguarded config.flake.nixosConfigurations.${name}.config
+    ) [ ];
 
     nginx-serves-tls = config.perHost (realHosts den.aspects.services.nginx) (
       name: host:

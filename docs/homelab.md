@@ -6,19 +6,41 @@ test guest; CI install-tests it in place of `server`.
 
 ## Services
 
-| Service | Aspect | Site | Port | Proxy auth | State |
+| Service | Aspect | Site | Port | Access | State |
 | --- | --- | --- | --- | --- | --- |
-| Jellyfin (media server) | `services.jellyfin` | `jellyfin` | 8096 | no, own login | `/var/lib/jellyfin` |
-| Sonarr (series) | `services.sonarr` | `sonarr` | 8989 | yes | `/var/lib/sonarr` |
-| Radarr (movies) | `services.radarr` | `radarr` | 7878 | yes | `/var/lib/radarr` |
-| Prowlarr (indexers) | `services.prowlarr` | `prowlarr` | 9696 | yes | `/var/lib/private/prowlarr` |
-| qBittorrent | `services.qbittorrent` | `qbittorrent` | 8080 | yes | `/var/lib/qbittorrent` |
-| Calibre-Web (books) | `services.calibre-web` | `calibre` | 8083 | no, own login | `/var/lib/calibre-web` |
-| MiniDLNA | `services.minidlna` | `minidlna` | 8200 | yes | `/var/cache/minidlna` |
+| Authelia (sign-in portal) | `services.authelia` | `auth` | 9091 | own login | `/var/lib/authelia-main` |
+| Jellyfin (media server) | `services.jellyfin` | `jellyfin` | 8096 | own login, SSO for `admins`, `family` | `/var/lib/jellyfin` |
+| Sonarr (series) | `services.sonarr` | `sonarr` | 8989 | `admins` | `/var/lib/sonarr` |
+| Radarr (movies) | `services.radarr` | `radarr` | 7878 | `admins` | `/var/lib/radarr` |
+| Prowlarr (indexers) | `services.prowlarr` | `prowlarr` | 9696 | `admins` | `/var/lib/private/prowlarr` |
+| qBittorrent | `services.qbittorrent` | `qbittorrent` | 8080 | `admins` | `/var/lib/qbittorrent` |
+| Calibre-Web (books) | `services.calibre-web` | `calibre` | 8083 | `admins`, `family` | `/var/lib/calibre-web` |
+| MiniDLNA | `services.minidlna` | `minidlna` | 8200 | `admins` | `/var/cache/minidlna` |
 | FlareSolverr | `services.flaresolverr` | none | 8191, loopback only | — | none |
 | Recyclarr | `services.recyclarr` | none | — | — | `/var/lib/recyclarr` |
 | Minecraft | `services.minecraft-server` | none | 25565 | — | `/var/lib/minecraft` |
 
+- **Authelia** signs in the people in `services.authelia.users`
+  (`modules/hosts/home-servers.nix`), each an identity with a
+  `profile.json` and a group, `admins` or `family`. Passwords are the
+  `user-<id>-password` hashes the Linux accounts read; the portal can't
+  reset or change them. Passkeys and TOTP are enrolled per person, after a
+  one-time code mailed through the `services.authelia.smtp` account
+  (password `service-authelia-smtp-password`). Its JWT, session, storage
+  and OIDC keys are generated on first start under
+  `/var/lib/authelia-main/keys`; the storage key decrypts the enrolled
+  devices, so it is backed up with the DB.
+- **Jellyfin** signs people in through Authelia over OpenID Connect with
+  the SSO plugin (`packages/jellyfin-plugin-sso`, linked into its plugin
+  directory at every start). The plugin's config and the login page's
+  "Sign in with SSO" button (branding) are rendered from nix at every
+  start, so dashboard edits to either are lost. `admins` become Jellyfin
+  administrators, `family` ordinary users with every library; an existing
+  account of the same name is taken over, a missing one created. The client
+  secret is `service-jellyfin-sso-client-secret` (`openssl rand -hex 32`),
+  read by both Authelia and Jellyfin. Authelia warns that plaintext client
+  secrets are deprecated; the follow-up is a hashed copy for Authelia beside
+  the plain one Jellyfin sends.
 - **Sonarr and Radarr** import finished downloads by hardlink, so downloads
   and the library share `/data`. Their API keys come from SOPS
   (`service-<app>-api-key`) and are rendered into each app's `config.xml`.
@@ -33,10 +55,27 @@ test guest; CI install-tests it in place of `server`.
   SSDP (UDP 1900) and stream from port 8200 directly; only its status page
   goes through the proxy.
 - **Calibre-Web** keeps its library at `/data/media/Books` and creates an
-  empty one on first start.
+  empty one on first start. It trusts the proxy's `Remote-User` header, but
+  only signs in an account that exists, so every start adds one for each
+  `services.authelia.users` entry (admin role for `admins`, viewer and
+  download otherwise) and never touches an existing account. The one exception is Calibre-Web's seeded `admin`: `/login` is
+  not header-gated, so every start replaces its default `admin123` with a
+  random password no one can type.
 - **Minecraft**: operators, whitelist, difficulty and gamerules are settings
   in `modules/hosts/home-servers.nix`; gamerules apply through a datapack on
   world load. The heap is 2 GB.
+
+### Signing in to Jellyfin
+
+- Browsers and the official Android and iOS apps: "Sign in with SSO" on
+  the login page, then the portal.
+- TVs and other clients that can't open the portal: Quick Connect (on by
+  default). Choose Quick Connect on the TV, then enter its code in a
+  signed-in browser or phone under the profile's Quick Connect page.
+- Swiftfin and other clients without Quick Connect are not supported.
+- A fresh install (a rebuilt `server`, `server-vm`) starts in Jellyfin's
+  first-run wizard, which stays a one-time manual step: create the admin
+  account under the owner's identity id, so SSO takes it over.
 
 ## Ingress
 
@@ -49,10 +88,41 @@ reachable. Every site is HTTPS under one wildcard certificate for
 (`service-ingress-acme-token`, a Cloudflare token); plain HTTP redirects. An
 unknown name is refused on both ports: 444 on 80, a failed handshake on 443.
 
-Sites marked "proxy auth" need HTTP basic auth from the
-`service-ingress-htpasswd` secret: those apps trust every request that reaches
-them, on the LAN as on the tailnet. An unknown `Host` gets connection closed
-(444) instead of the first site.
+A site whose access names groups is behind forward auth: the apps behind it
+trust every request that reaches them, on the LAN as on the tailnet, so nginx
+asks Authelia about each request first (`auth_request`). Without a session
+the browser is sent to the portal at `auth.home.sidorenko.me`, which signs
+in once for every site: its session cookie is set on `home.sidorenko.me`.
+A member of none of the site's groups gets 403. The app receives the person
+as `Remote-User`, `Remote-Groups` and `Remote-Email`. The vhost's `allowedGroups`
+(in the `vhosts` quirk) is the single source for both nginx's check and
+Authelia's rule, and its `authBypass` paths skip sign-in: Sonarr, Radarr and
+Prowlarr let `/api` through, where the app checks its own API key, so mobile
+clients keep working; `/initialize.json`, which hands out that key, stays
+behind sign-in. Jellyfin is never behind forward auth, which would break
+its apps; it signs in through the portal itself (see Jellyfin above).
+
+Forward auth guards the proxy path only: a local process on the host can
+reach the loopback Calibre-Web, *arr apps and qBittorrent directly, as before
+for the last two; Calibre-Web trusts whatever `Remote-User` it receives. The
+portal's session lifetimes are Authelia's defaults, so the family should tick
+"remember me" when signing in, or they are asked again often.
+
+Before `just deploy server`, apply the `dns` stack (`just infra-apply dns`)
+and the `router` stack, so `auth.home.sidorenko.me` resolves on the tailnet
+and the LAN: without it every guarded site redirects to a name that does not
+resolve, and Jellyfin cannot fetch the portal's OIDC discovery document.
+
+Authelia's one-time codes go out through the `services.authelia.smtp`
+account; the install test writes them to a file instead. Its keys live in
+`/var/lib/authelia-main/keys` (see Authelia above). Before `server` deploys,
+the owner supplies the family's display names and emails
+(`identities/<id>/profile.json`), the SMTP address and sender (placeholders in
+`modules/hosts/home-servers.nix`), `service-authelia-smtp-password` and
+`service-jellyfin-sso-client-secret`, and
+checks every `user-<id>-password` is a `$6$` hash (`mkpasswd -m sha-512`).
+After the deploy works, `service-ingress-htpasswd` can leave
+`secrets/nixos.yaml`; nothing reads it.
 
 The records are the `dns` stack (`modules/infra/dns.nix`,
 `just infra-apply dns`), in the `sidorenko.me` zone beside the static site's

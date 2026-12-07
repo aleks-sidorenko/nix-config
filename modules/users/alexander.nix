@@ -67,6 +67,7 @@ in
           gpgKeyId
           gpgKeyFile
           git
+          profile
           ;
       };
       expected = {
@@ -76,6 +77,7 @@ in
         gpgKeyId = lib.trim (builtins.readFile ../../identities/alexander/gpg.key-id);
         gpgKeyFile = ../../identities/alexander/gpg.pub.asc;
         git = builtins.fromJSON (builtins.readFile ../../identities/alexander/git.json);
+        profile = builtins.fromJSON (builtins.readFile ../../identities/alexander/profile.json);
       };
     };
     alexander-wheel = {

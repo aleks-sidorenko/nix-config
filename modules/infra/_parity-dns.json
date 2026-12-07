@@ -31,6 +31,10 @@
     "service_records": [
       {
         "hostname": "server",
+        "name": "auth.home.sidorenko.me"
+      },
+      {
+        "hostname": "server",
         "name": "calibre.home.sidorenko.me"
       },
       {
