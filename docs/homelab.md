@@ -141,9 +141,9 @@ than planning its records away.
 ## Storage
 
 ```
-/data/torrents/{Movies,Series}    qBittorrent downloads
-/data/media/{Movies,Series}       the Sonarr and Radarr libraries
-/data/media/Books                 the Calibre library
+/data/torrents/{Movies,Series,Books}  qBittorrent downloads
+/data/media/{Movies,Series}           the Sonarr and Radarr libraries
+/data/media/Books                     the Calibre library
 ```
 
 Everything under `/data` sits on its own subvolume and survives reboots.
