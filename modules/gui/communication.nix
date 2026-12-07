@@ -8,6 +8,7 @@
         "slack"
         "telegram"
         "viber"
+        "whatsapp"
         "zoom"
       ];
       # mkAfter keeps Slack last whatever order aspects merge in.
