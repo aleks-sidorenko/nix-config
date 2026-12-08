@@ -1,4 +1,9 @@
-{ den, ... }:
+{
+  config,
+  den,
+  lib,
+  ...
+}:
 let
   port = 9696;
 in
@@ -27,6 +32,22 @@ in
         };
 
         systemd.tmpfiles.rules = [ "d /var/lib/private 0700 root root -" ];
+
+        # Its startup proxy check marks FlareSolverr failed, disabling the indexers
+        # behind it, when FlareSolverr isn't serving yet.
+        systemd.services.prowlarr.after = [ "flaresolverr.service" ];
       };
   };
+
+  evalTests.prowlarr-after-flaresolverr =
+    config.perHost
+      (lib.filterAttrs (name: _: config.flake.nixosConfigurations ? ${name}) (
+        config.hostsWith den.aspects.services.prowlarr
+      ))
+      (
+        name: _:
+        lib.elem "flaresolverr.service"
+          config.flake.nixosConfigurations.${name}.config.systemd.services.prowlarr.after
+      )
+      true;
 }
