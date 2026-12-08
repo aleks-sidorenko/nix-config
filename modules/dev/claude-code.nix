@@ -14,8 +14,12 @@
       url = "github:blader/humanizer";
       flake = false;
     };
-    code-review-skill = {
-      url = "github:awesome-skills/code-review-skill";
+    mattpocock-skills = {
+      url = "github:mattpocock/skills";
+      flake = false;
+    };
+    claude-plugins-official = {
+      url = "github:anthropics/claude-plugins-official";
       flake = false;
     };
   };
@@ -51,8 +55,13 @@
             plugins = [
               inputs.superpowers
               inputs.humanizer
+              "${inputs.claude-plugins-official}/plugins/pr-review-toolkit"
             ];
-            skills.code-review-skill = inputs.code-review-skill.outPath;
+            # improve-codebase-architecture loads codebase-design for its vocabulary.
+            skills = {
+              codebase-design = "${inputs.mattpocock-skills}/skills/engineering/codebase-design";
+              improve-codebase-architecture = "${inputs.mattpocock-skills}/skills/engineering/improve-codebase-architecture";
+            };
 
             context = ''
               # Global Guidelines

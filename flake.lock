@@ -122,19 +122,19 @@
         "type": "github"
       }
     },
-    "code-review-skill": {
+    "claude-plugins-official": {
       "flake": false,
       "locked": {
-        "lastModified": 1788880185,
-        "narHash": "sha256-hugc4SDGXAXBEgAYodfSTwg/FjjE9pTioxy+0VWyC34=",
-        "owner": "awesome-skills",
-        "repo": "code-review-skill",
-        "rev": "4850184dfd7765ea7b3c5c4e9b6cf8e0815ee7cb",
+        "lastModified": 1796692706,
+        "narHash": "sha256-2hh/KoXobncje8WupaKbMgT/SkFkh6OEfbEeaN+Jjww=",
+        "owner": "anthropics",
+        "repo": "claude-plugins-official",
+        "rev": "c089d18a459b7dbe7f9bef0b72051eff412c5f80",
         "type": "github"
       },
       "original": {
-        "owner": "awesome-skills",
-        "repo": "code-review-skill",
+        "owner": "anthropics",
+        "repo": "claude-plugins-official",
         "type": "github"
       }
     },
@@ -417,6 +417,22 @@
         "type": "github"
       }
     },
+    "mattpocock-skills": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796721584,
+        "narHash": "sha256-s94/7q35fb6EYrElqOZpOhc2SgxzG1WYgCCIiya75yM=",
+        "owner": "mattpocock",
+        "repo": "skills",
+        "rev": "9169c92c5e536f285f006f878095963b4afc675e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mattpocock",
+        "repo": "skills",
+        "type": "github"
+      }
+    },
     "nix-index-database": {
       "inputs": {
         "nixpkgs": [
@@ -595,7 +611,7 @@
     "root": {
       "inputs": {
         "catppuccin": "catppuccin",
-        "code-review-skill": "code-review-skill",
+        "claude-plugins-official": "claude-plugins-official",
         "darwin": "darwin",
         "den": "den",
         "deploy-rs": "deploy-rs",
@@ -607,6 +623,7 @@
         "impermanence": "impermanence",
         "import-tree": "import-tree",
         "llm-agents": "llm-agents",
+        "mattpocock-skills": "mattpocock-skills",
         "nix-index-database": "nix-index-database",
         "nix-nvim": "nix-nvim",
         "nix-routeros": "nix-routeros",

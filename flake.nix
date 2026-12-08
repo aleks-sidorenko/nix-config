@@ -8,8 +8,8 @@
       url = "github:catppuccin/nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    code-review-skill = {
-      url = "github:awesome-skills/code-review-skill";
+    claude-plugins-official = {
+      url = "github:anthropics/claude-plugins-official";
       flake = false;
     };
     darwin = {
@@ -58,6 +58,10 @@
         flake-parts.follows = "flake-parts";
         nixpkgs.follows = "nixpkgs-unstable";
       };
+    };
+    mattpocock-skills = {
+      url = "github:mattpocock/skills";
+      flake = false;
     };
     nix-index-database = {
       url = "github:nix-community/nix-index-database";
