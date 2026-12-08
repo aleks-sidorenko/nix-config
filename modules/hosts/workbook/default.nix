@@ -239,12 +239,15 @@ in
     };
     dev-claude-code = {
       expr = {
-        codeReviewSkill = hm.home.file ? "${hm.programs.claude-code.configDir}/skills/code-review-skill";
+        designSkills = lib.all (s: hm.home.file ? "${hm.programs.claude-code.configDir}/skills/${s}") [
+          "codebase-design"
+          "improve-codebase-architecture"
+        ];
         plugins = lib.length hm.programs.claude-code.plugins;
       };
       expected = {
-        codeReviewSkill = true;
-        plugins = 2;
+        designSkills = true;
+        plugins = 3;
       };
     };
     dev-k8s = {
