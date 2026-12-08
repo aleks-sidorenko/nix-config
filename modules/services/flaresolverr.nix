@@ -1,4 +1,9 @@
-{ config, den, ... }:
+{
+  config,
+  den,
+  lib,
+  ...
+}:
 let
   port = 8191;
 
@@ -19,8 +24,18 @@ in
           inherit port;
         };
 
-        # Upstream listens on all interfaces; only local indexer managers talk to it.
-        systemd.services.flaresolverr.environment.HOST = "127.0.0.1";
+        systemd.services.flaresolverr = {
+          # Upstream listens on all interfaces; only local indexer managers talk to it.
+          environment.HOST = "127.0.0.1";
+          # It only listens after its browser self-test, so units ordered after it
+          # would otherwise start while it still refuses connections.
+          serviceConfig = {
+            ExecStartPost = "${pkgs.bash}/bin/bash -c 'until ${lib.getExe pkgs.curl} -sf http://127.0.0.1:${toString port}/ >/dev/null; do sleep 1; done'";
+            # The self-test launches a browser, which can outlast the default while
+            # the rest of the host is still booting.
+            TimeoutStartSec = "3min";
+          };
+        };
 
         # Its browser's font manager aborts without /etc/fonts.
         fonts.fontconfig.enable = true;
@@ -30,6 +45,18 @@ in
         installTest.extraConfig.services.flaresolverr.enable = lib.mkForce false;
       };
   };
+
+  evalTests.flaresolverr-ready-when-serving =
+    config.perHost
+      (lib.filterAttrs (name: _: config.flake.nixosConfigurations ? ${name}) (
+        config.hostsWith den.aspects.services.flaresolverr
+      ))
+      (
+        name: _:
+        lib.hasInfix "127.0.0.1:${toString port}/"
+          config.flake.nixosConfigurations.${name}.config.systemd.services.flaresolverr.serviceConfig.ExecStartPost
+      )
+      true;
 
   evalTests.flaresolverr-fontconfig = perTestedHost den.aspects.services.flaresolverr (
     _: host: (config.installTests.installedSystem host).config.fonts.fontconfig.enable

@@ -45,7 +45,8 @@ test guest; CI install-tests it in place of `server`.
   and the library share `/data`. Their API keys come from SOPS
   (`service-<app>-api-key`) and are rendered into each app's `config.xml`.
 - **Prowlarr** feeds indexers to Sonarr and Radarr. FlareSolverr listens on
-  loopback for the indexers behind a browser challenge.
+  loopback for the indexers behind a browser challenge; Prowlarr starts only
+  once it serves, since a failed proxy check at startup disables those indexers.
 - **Recyclarr** syncs TRaSH quality profiles into Sonarr and Radarr daily,
   directly over loopback. It targets 720p, with 1080p as a fallback.
 - **qBittorrent**'s settings are rendered from nix at every start, with the
