@@ -30,7 +30,7 @@ in
           # It only listens after its browser self-test, so units ordered after it
           # would otherwise start while it still refuses connections.
           serviceConfig = {
-            ExecStartPost = "${pkgs.bash}/bin/bash -c 'until ${lib.getExe pkgs.curl} -sf http://127.0.0.1:${toString port}/ >/dev/null; do sleep 1; done'";
+            ExecStartPost = "${lib.getExe pkgs.curl} -sf -o /dev/null --retry 180 --retry-delay 1 --retry-connrefused http://127.0.0.1:${toString port}/";
             # The self-test launches a browser, which can outlast the default while
             # the rest of the host is still booting.
             TimeoutStartSec = "3min";
