@@ -50,9 +50,6 @@ in
           _: user: user.identity.sshKey
         ) host.users;
 
-        # The profile turns wpa_supplicant on, which NetworkManager asserts against.
-        networking.wireless.enable = lib.mkImageMediaOverride false;
-
         # The default name carries a channel label that moves on every bump.
         image.baseName = lib.mkForce "nixos-${host.name}";
         isoImage.forceTextMode = true;
@@ -91,11 +88,12 @@ in
       perImage
         (_: c: {
           nm = c.networking.networkmanager.enable;
-          wpa = c.networking.wireless.enable;
+          # NetworkManager drives Wi-Fi through wpa_supplicant over D-Bus.
+          wpa = c.networking.wireless.enable && c.networking.wireless.dbusControlled;
         })
         {
           nm = true;
-          wpa = false;
+          wpa = true;
         };
     iso-passwordless-sudo = perImage (_: c: c.security.sudo.wheelNeedsPassword) false;
     iso-boots-uefi-and-bios =
