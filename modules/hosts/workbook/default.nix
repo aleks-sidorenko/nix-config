@@ -242,12 +242,23 @@ in
         designSkills = lib.all (s: hm.home.file ? "${hm.programs.claude-code.configDir}/skills/${s}") [
           "codebase-design"
           "improve-codebase-architecture"
+          "domain-modeling"
+          "design-review"
         ];
         plugins = lib.length hm.programs.claude-code.plugins;
+        lspServers = lib.attrNames hm.programs.claude-code.lspServers;
+        lspCommandsPinned = lib.all (s: lib.hasPrefix builtins.storeDir s.command) (
+          lib.attrValues hm.programs.claude-code.lspServers
+        );
       };
       expected = {
         designSkills = true;
         plugins = 3;
+        lspServers = [
+          "jdtls"
+          "typescript"
+        ];
+        lspCommandsPinned = true;
       };
     };
     dev-k8s = {

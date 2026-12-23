@@ -27,7 +27,8 @@ Four den concepts; read den's docs, not this file, for how they work:
 
 What exists and why it is shaped this way is in
 [docs/architecture.md](docs/architecture.md); what `server` runs, in
-[docs/homelab.md](docs/homelab.md). This file holds the rules and recipes for
+[docs/homelab.md](docs/homelab.md); what Claude Code gets, in
+[docs/claude-code.md](docs/claude-code.md). This file holds the rules and recipes for
 changing it; update those docs in the same change when what they describe
 changes.
 

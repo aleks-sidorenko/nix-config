@@ -29,8 +29,32 @@
     os.nixpkgs.overlays = [ inputs.llm-agents.overlays.shared-nixpkgs ];
 
     homeManager =
-      { config, pkgs, ... }:
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
       let
+        mattpocock = "${inputs.mattpocock-skills}/skills/engineering";
+
+        # Its name would shadow the built-in /code-review, and it points to a setup skill not installed here.
+        designReview = pkgs.runCommand "design-review-skill" { } ''
+          cp -r ${mattpocock}/code-review $out
+          chmod -R u+w $out
+          sed -i \
+            -e 's/^name: code-review$/name: design-review/' \
+            -e '/setup-matt-pocock-skills/d' \
+            $out/SKILL.md
+        '';
+
+        # Upstream plugin config with the server pinned to a store path, so nothing joins PATH.
+        lspFrom =
+          plugin: package:
+          lib.mapAttrs (_: s: s // { command = lib.getExe' package s.command; })
+            (lib.importJSON "${inputs.claude-plugins-official}/plugins/${plugin}/.claude-plugin/plugin.json")
+            .lspServers;
+
         # settings.json is kept writable (a copy, not a store symlink) because Claude
         # mutates it at runtime (e.g. permissions granted from a prompt).
         # We seed it declaratively here; the activation below overwrites on each switch.
@@ -59,9 +83,14 @@
             ];
             # improve-codebase-architecture loads codebase-design for its vocabulary.
             skills = {
-              codebase-design = "${inputs.mattpocock-skills}/skills/engineering/codebase-design";
-              improve-codebase-architecture = "${inputs.mattpocock-skills}/skills/engineering/improve-codebase-architecture";
+              codebase-design = "${mattpocock}/codebase-design";
+              improve-codebase-architecture = "${mattpocock}/improve-codebase-architecture";
+              domain-modeling = "${mattpocock}/domain-modeling";
+              design-review = designReview;
             };
+            lspServers =
+              lspFrom "jdtls-lsp" pkgs.jdt-language-server
+              // lspFrom "typescript-lsp" pkgs.typescript-language-server;
 
             context = ''
               # Global Guidelines
