@@ -137,12 +137,20 @@ in
       expr = {
         on = hm.programs.nix-nvim.enable;
         haskell = hm.programs.nix-nvim.dev.haskell.enable;
-        typescript = hm.programs.nix-nvim.dev.typescript.enable;
+        stackLanguages = lib.all (l: hm.programs.nix-nvim.dev.${l}.enable) [
+          "java"
+          "scala"
+          "typescript"
+        ];
+        stackServersFallBack = lib.all (s: s.packageFallback) (
+          lib.attrValues hm.programs.nix-nvim.extraConfig.plugins.lsp.servers
+        );
       };
       expected = {
         on = true;
         haskell = false;
-        typescript = true;
+        stackLanguages = true;
+        stackServersFallBack = true;
       };
     };
     cli-nix-index = {
@@ -239,15 +247,39 @@ in
     };
     dev-claude-code = {
       expr = {
-        designSkills = lib.all (s: hm.home.file ? "${hm.programs.claude-code.configDir}/skills/${s}") [
-          "codebase-design"
-          "improve-codebase-architecture"
-        ];
+        # A directory skill is linked whole; an inline one as its SKILL.md.
+        designSkills =
+          lib.all
+            (
+              s:
+              let
+                dir = "${hm.programs.claude-code.configDir}/skills/${s}";
+              in
+              hm.home.file ? ${dir} || hm.home.file ? "${dir}/SKILL.md"
+            )
+            [
+              "codebase-design"
+              "improve-codebase-architecture"
+              "domain-modeling"
+              "design-review"
+            ];
         plugins = lib.length hm.programs.claude-code.plugins;
+        designReview =
+          let
+            text = hm.programs.claude-code.skills.design-review;
+          in
+          lib.hasInfix "\nname: design-review\n" text && !lib.hasInfix "setup-matt-pocock-skills" text;
+        lspServers = lib.attrNames hm.programs.claude-code.lspServers;
       };
       expected = {
         designSkills = true;
         plugins = 3;
+        designReview = true;
+        lspServers = [
+          "jdtls"
+          "metals"
+          "typescript"
+        ];
       };
     };
     dev-k8s = {

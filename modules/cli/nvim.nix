@@ -1,4 +1,9 @@
-{ den, inputs, ... }:
+{
+  den,
+  inputs,
+  lib,
+  ...
+}:
 {
   flake-file.inputs = {
     nix-nvim = {
@@ -20,10 +25,20 @@
       programs.nix-nvim = {
         enable = true;
         theme = "catppuccin";
-        dev.typescript.enable = true;
+        dev = {
+          java.enable = true;
+          scala.enable = true;
+          typescript.enable = true;
+        };
         ai.claude-code.enable = true;
-        # The CLI is installed separately; nixvim would otherwise build its own copy.
-        extraConfig.dependencies.claude-code.enable = false;
+        extraConfig = {
+          # The CLI is installed separately; nixvim would otherwise build its own copy.
+          dependencies.claude-code.enable = false;
+          # A project's stack puts the same servers on PATH; theirs win, the bundled ones cover the rest.
+          plugins.lsp.servers = lib.genAttrs [ "jdtls" "metals" "ts_ls" ] (_: {
+            packageFallback = true;
+          });
+        };
       };
 
       home = {

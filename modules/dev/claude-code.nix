@@ -29,8 +29,25 @@
     os.nixpkgs.overlays = [ inputs.llm-agents.overlays.shared-nixpkgs ];
 
     homeManager =
-      { config, pkgs, ... }:
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
       let
+        mattpocock = "${inputs.mattpocock-skills}/skills/engineering";
+
+        # Its name would shadow the built-in /code-review, and it points to a setup skill not installed here.
+        # Patched as text: a derivation here would be built during evaluation, for every system.
+        designReview = lib.pipe "${mattpocock}/code-review/SKILL.md" [
+          builtins.readFile
+          (builtins.replaceStrings [ "\nname: code-review\n" ] [ "\nname: design-review\n" ])
+          (lib.splitString "\n")
+          (lib.filter (line: !lib.hasInfix "setup-matt-pocock-skills" line))
+          (lib.concatStringsSep "\n")
+        ];
+
         # settings.json is kept writable (a copy, not a store symlink) because Claude
         # mutates it at runtime (e.g. permissions granted from a prompt).
         # We seed it declaratively here; the activation below overwrites on each switch.
@@ -59,8 +76,10 @@
             ];
             # improve-codebase-architecture loads codebase-design for its vocabulary.
             skills = {
-              codebase-design = "${inputs.mattpocock-skills}/skills/engineering/codebase-design";
-              improve-codebase-architecture = "${inputs.mattpocock-skills}/skills/engineering/improve-codebase-architecture";
+              codebase-design = "${mattpocock}/codebase-design";
+              improve-codebase-architecture = "${mattpocock}/improve-codebase-architecture";
+              domain-modeling = "${mattpocock}/domain-modeling";
+              design-review = designReview;
             };
 
             context = ''

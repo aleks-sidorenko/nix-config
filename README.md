@@ -129,6 +129,7 @@ requests to `master`, then builds `server`.
 | [docs/architecture.md](docs/architecture.md) | How the den layout fits together: entities, aspects, roles, settings, quirks, storage, tests, deploys |
 | [docs/bootstrap.md](docs/bootstrap.md) | First-time setup, in order: operator, credentials, tailnet, router, NixOS hosts, Macs, reinstalling and retiring |
 | [docs/homelab.md](docs/homelab.md) | What `server` runs, where its state lives, ingress, backups and restore, deploys and rollback |
+| [docs/claude-code.md](docs/claude-code.md) | Plugins, skills and language servers Claude Code gets, and how to add one |
 | [AGENTS.md](AGENTS.md) | Conventions and step-by-step recipes for adding features, hosts, users, settings and quirks |
 | [identities/README.md](identities/README.md) | Public key material per person |
 
