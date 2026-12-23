@@ -45,6 +45,9 @@ The TypeScript server uses the project's own `typescript` from
 `node_modules`. The `stacks-<host>` check fails when a declared command is not
 on its stack's PATH.
 
+nvim (`modules/cli/nvim.nix`) runs the same servers: it bundles its own, but
+marks them `packageFallback`, so a stack's copy on PATH wins.
+
 ## Built in
 
 Claude Code ships these without any configuration: `/code-review` (effort

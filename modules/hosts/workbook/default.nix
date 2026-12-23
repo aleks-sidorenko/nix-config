@@ -137,12 +137,20 @@ in
       expr = {
         on = hm.programs.nix-nvim.enable;
         haskell = hm.programs.nix-nvim.dev.haskell.enable;
-        typescript = hm.programs.nix-nvim.dev.typescript.enable;
+        stackLanguages = lib.all (l: hm.programs.nix-nvim.dev.${l}.enable) [
+          "java"
+          "scala"
+          "typescript"
+        ];
+        stackServersFallBack = lib.all (s: s.packageFallback) (
+          lib.attrValues hm.programs.nix-nvim.extraConfig.plugins.lsp.servers
+        );
       };
       expected = {
         on = true;
         haskell = false;
-        typescript = true;
+        stackLanguages = true;
+        stackServersFallBack = true;
       };
     };
     cli-nix-index = {
