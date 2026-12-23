@@ -120,7 +120,8 @@ in
           eula = true;
           inherit dataDir;
           jvmOpts = "-Xms2G -Xmx2G";
-          package = pkgs.unstable.minecraft-server;
+          # A world upgrades in place and cannot go back; bump this deliberately.
+          package = pkgs.unstable.minecraftServers.vanilla-26-3;
           openFirewall = true;
           declarative = true;
           inherit (cfg) whitelist;
