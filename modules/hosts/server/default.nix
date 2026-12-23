@@ -129,6 +129,11 @@ in
       expr = s.nix.package.version;
       expected = "2.35.3";
     };
+    # Pinned apart from nixpkgs: the world cannot be downgraded.
+    server-minecraft-pinned = {
+      expr = s.services.minecraft-server.package.version;
+      expected = "26.3";
+    };
     server-tools-as-master = {
       expr = lib.subtractLists (map lib.getName s.environment.systemPackages) [
         "efibootmgr"

@@ -7,7 +7,8 @@
     };
     catppuccin = {
       url = "github:catppuccin/nix";
-      inputs.nixpkgs.follows = "nixpkgs";
+      # Ports build with the input's own nixpkgs; upstream tracks unstable and outgrows stable's toolchain.
+      inputs.nixpkgs.follows = "nixpkgs-unstable";
     };
     nix-wallpapers = {
       url = "github:aleks-sidorenko/nix-wallpapers";

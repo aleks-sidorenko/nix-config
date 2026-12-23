@@ -6,7 +6,7 @@
   inputs = {
     catppuccin = {
       url = "github:catppuccin/nix";
-      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.nixpkgs.follows = "nixpkgs-unstable";
     };
     claude-plugins-official = {
       url = "github:anthropics/claude-plugins-official";
