@@ -39,21 +39,14 @@
         mattpocock = "${inputs.mattpocock-skills}/skills/engineering";
 
         # Its name would shadow the built-in /code-review, and it points to a setup skill not installed here.
-        designReview = pkgs.runCommand "design-review-skill" { } ''
-          cp -r ${mattpocock}/code-review $out
-          chmod -R u+w $out
-          sed -i \
-            -e 's/^name: code-review$/name: design-review/' \
-            -e '/setup-matt-pocock-skills/d' \
-            $out/SKILL.md
-        '';
-
-        # Upstream plugin config with the server pinned to a store path, so nothing joins PATH.
-        lspFrom =
-          plugin: package:
-          lib.mapAttrs (_: s: s // { command = lib.getExe' package s.command; })
-            (lib.importJSON "${inputs.claude-plugins-official}/plugins/${plugin}/.claude-plugin/plugin.json")
-            .lspServers;
+        # Patched as text: a derivation here would be built during evaluation, for every system.
+        designReview = lib.pipe "${mattpocock}/code-review/SKILL.md" [
+          builtins.readFile
+          (builtins.replaceStrings [ "\nname: code-review\n" ] [ "\nname: design-review\n" ])
+          (lib.splitString "\n")
+          (lib.filter (line: !lib.hasInfix "setup-matt-pocock-skills" line))
+          (lib.concatStringsSep "\n")
+        ];
 
         # settings.json is kept writable (a copy, not a store symlink) because Claude
         # mutates it at runtime (e.g. permissions granted from a prompt).
@@ -88,9 +81,6 @@
               domain-modeling = "${mattpocock}/domain-modeling";
               design-review = designReview;
             };
-            lspServers =
-              lspFrom "jdtls-lsp" pkgs.jdt-language-server
-              // lspFrom "typescript-lsp" pkgs.typescript-language-server;
 
             context = ''
               # Global Guidelines

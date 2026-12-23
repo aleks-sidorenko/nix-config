@@ -1,10 +1,62 @@
 {
   config,
   den,
+  inputs,
   lib,
   ...
 }:
 let
+  # Upstream's language-server config: bare commands, found on PATH once the stack is used.
+  pluginServers =
+    plugin:
+    (lib.importJSON "${inputs.claude-plugins-official}/plugins/${plugin}/.claude-plugin/plugin.json")
+    .lspServers;
+
+  # Each stack's tools, variables and the language servers Claude Code starts from its PATH.
+  mkStacks = pkgs: npmRegistry: {
+    jvm = {
+      env = pkgs.buildEnv {
+        name = "stack-jvm";
+        paths = builtins.attrValues {
+          inherit (pkgs)
+            jdk21
+            sbt
+            maven
+            gradle
+            metals
+            coursier
+            scalafmt
+            jdt-language-server
+            ;
+        };
+      };
+      vars.JAVA_HOME = "${pkgs.jdk21.home}";
+      lspServers = pluginServers "jdtls-lsp" // {
+        metals = {
+          command = "metals";
+          extensionToLanguage = {
+            ".scala" = "scala";
+            ".sbt" = "scala";
+            ".sc" = "scala";
+          };
+          startupTimeout = 120000;
+        };
+      };
+    };
+    node = {
+      env = pkgs.buildEnv {
+        name = "stack-node";
+        paths = [
+          pkgs.nodejs_22
+          pkgs.typescript-language-server
+        ];
+      };
+      # The npm prefix stays project-local, so no NPM_CONFIG_PREFIX.
+      vars = lib.optionalAttrs (npmRegistry != null) { NPM_CONFIG_REGISTRY = npmRegistry; };
+      lspServers = pluginServers "typescript-lsp";
+    };
+  };
+
   # Sources the library a host installs, so the check runs what direnv will.
   stacksCheck =
     pkgs: name: host:
@@ -30,6 +82,17 @@ let
 
         fail() { echo "FAIL: $*" >&2; exit 1; }
         on_path() { [[ "$(command -v "$1")" == /nix/store/* ]] || fail "$1 not on PATH"; }
+
+        ${lib.concatStrings (
+          lib.mapAttrsToList (stack: s: ''
+            (
+              use_stack ${stack}
+              for t in ${
+                lib.concatMapStringsSep " " (l: l.command) (lib.attrValues s.lspServers)
+              }; do on_path "$t"; done
+            )
+          '') (mkStacks pkgs npmRegistry)
+        )}
 
         (
           use_stack jvm
@@ -84,33 +147,7 @@ in
       let
         inherit (host.settings.dev.stacks.node) npmRegistry;
 
-        stacks = {
-          jvm = {
-            env = pkgs.buildEnv {
-              name = "stack-jvm";
-              paths = builtins.attrValues {
-                inherit (pkgs)
-                  jdk21
-                  sbt
-                  maven
-                  gradle
-                  metals
-                  coursier
-                  scalafmt
-                  ;
-              };
-            };
-            vars.JAVA_HOME = "${pkgs.jdk21.home}";
-          };
-          node = {
-            env = pkgs.buildEnv {
-              name = "stack-node";
-              paths = [ pkgs.nodejs_22 ];
-            };
-            # The npm prefix stays project-local, so no NPM_CONFIG_PREFIX.
-            vars = lib.optionalAttrs (npmRegistry != null) { NPM_CONFIG_REGISTRY = npmRegistry; };
-          };
-        };
+        stacks = mkStacks pkgs npmRegistry;
 
         known = lib.concatStringsSep " " (lib.attrNames stacks);
 
@@ -144,7 +181,10 @@ in
           }
         '';
 
-        programs.git.ignores = [ ".envrc" ];
+        programs = {
+          git.ignores = [ ".envrc" ];
+          claude-code.lspServers = lib.mergeAttrsList (lib.catAttrs "lspServers" (lib.attrValues stacks));
+        };
       };
   };
 }

@@ -239,26 +239,39 @@ in
     };
     dev-claude-code = {
       expr = {
-        designSkills = lib.all (s: hm.home.file ? "${hm.programs.claude-code.configDir}/skills/${s}") [
-          "codebase-design"
-          "improve-codebase-architecture"
-          "domain-modeling"
-          "design-review"
-        ];
+        # A directory skill is linked whole; an inline one as its SKILL.md.
+        designSkills =
+          lib.all
+            (
+              s:
+              let
+                dir = "${hm.programs.claude-code.configDir}/skills/${s}";
+              in
+              hm.home.file ? ${dir} || hm.home.file ? "${dir}/SKILL.md"
+            )
+            [
+              "codebase-design"
+              "improve-codebase-architecture"
+              "domain-modeling"
+              "design-review"
+            ];
         plugins = lib.length hm.programs.claude-code.plugins;
+        designReview =
+          let
+            text = hm.programs.claude-code.skills.design-review;
+          in
+          lib.hasInfix "\nname: design-review\n" text && !lib.hasInfix "setup-matt-pocock-skills" text;
         lspServers = lib.attrNames hm.programs.claude-code.lspServers;
-        lspCommandsPinned = lib.all (s: lib.hasPrefix builtins.storeDir s.command) (
-          lib.attrValues hm.programs.claude-code.lspServers
-        );
       };
       expected = {
         designSkills = true;
         plugins = 3;
+        designReview = true;
         lspServers = [
           "jdtls"
+          "metals"
           "typescript"
         ];
-        lspCommandsPinned = true;
       };
     };
     dev-k8s = {

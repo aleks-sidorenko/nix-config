@@ -1,9 +1,8 @@
 # Claude Code
 
 What the `dev.claude-code` aspect (`modules/dev/claude-code.nix`) gives
-Claude Code on every host that includes it. Plugins, skills and language
-servers load from the Nix store, so they update only through
-`just update <input>`.
+Claude Code on every host that includes it. Plugins and skills load from the
+Nix store, so they update only through `just update <input>`.
 
 ## Plugins
 
@@ -25,21 +24,26 @@ All from `mattpocock/skills` (`skills/engineering`).
 | design-review | model or `/design-review` | Reviews a diff since a fixed point on two axes: repo standards plus Fowler smells, and the originating spec |
 
 `design-review` is upstream's `code-review`, renamed so it does not shadow the
-built-in `/code-review`; it asks where the spec is instead of reading an
-issue tracker.
+built-in `/code-review`, patched as text at evaluation; it asks where the spec
+is instead of reading an issue tracker.
 
 ## Language servers
 
-Each server's config is read from its `claude-plugins-official` plugin, with
-the command pinned to a nixpkgs store path, so nothing is added to `PATH`.
+Opt-in per project, like the toolchains: each dev stack (`modules/dev/stacks.nix`)
+puts its servers in its env and declares them to Claude Code by bare command
+name, so a server starts only in a project whose `.envrc` uses that stack.
+Starting `claude` elsewhere leaves them off. Config comes from the stack's
+`claude-plugins-official` plugin where one exists.
 
-| Server | Plugin | Package | Files |
+| Stack | Server | Package | Files |
 | --- | --- | --- | --- |
-| jdtls | `jdtls-lsp` | `jdt-language-server` | `.java` |
-| typescript | `typescript-lsp` | `typescript-language-server` | `.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.cts`, `.mjs`, `.cjs` |
+| `jvm` | jdtls (`jdtls-lsp`) | `jdt-language-server` | `.java` |
+| `jvm` | metals | `metals` | `.scala`, `.sbt`, `.sc` |
+| `node` | typescript (`typescript-lsp`) | `typescript-language-server` | `.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.cts`, `.mjs`, `.cjs` |
 
 The TypeScript server uses the project's own `typescript` from
-`node_modules`.
+`node_modules`. The `stacks-<host>` check fails when a declared command is not
+on its stack's PATH.
 
 ## Built in
 
@@ -50,7 +54,7 @@ Claude Code ships these without any configuration: `/code-review` (effort
 
 - A plugin: a `flake = false` input, then a path in `programs.claude-code.plugins`.
 - A skill: a directory with `SKILL.md` in `programs.claude-code.skills`.
-- A language server: `lspFrom "<plugin>" pkgs.<server>` in `lspServers`.
+- A language server: its package in a stack's `env` and its entry in that stack's `lspServers`.
 
 Extend the `dev-claude-code` eval test (`modules/hosts/workbook/default.nix`)
 and this file in the same change.
