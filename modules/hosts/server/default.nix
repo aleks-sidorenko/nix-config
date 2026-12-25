@@ -47,7 +47,7 @@ in
         address = "10.0.0.10";
         mac = "80:30:49:13:75:41";
       };
-      storage.disko.device = "/dev/disk/by-id/ata-SSD_2TB_004208";
+      storage.disko.device = "/dev/disk/by-id/ata-Fanxiang_S201_2TB_MX_00000000000020723";
     };
   };
 
