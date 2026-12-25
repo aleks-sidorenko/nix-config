@@ -203,8 +203,7 @@ Stage new files (`git add`) before `just check`.
    host's identity under `hosts/<host>/`, regenerates `.sops.yaml` and
    re-keys ([docs/bootstrap.md](docs/bootstrap.md)). Never edit `.sops.yaml`
    by hand.
-5. Add eval tests beside it. A host replacing a live one needs a parity test
-   like `modules/hosts/server/_parity.nix`.
+5. Add eval tests beside it.
 
 ### A VM host
 
@@ -326,8 +325,8 @@ Stage new files (`git add`) before `just check`.
 - A failed unit fails every install test. The harness allows only each
   user's home-manager unit, which every test VM fails for a reason of its
   own (`modules/flake/install-tests.nix`).
-- `server`'s disk must keep matching the snowfall tree's layout (parity tests); change it
-  deliberately, together with the parity fixtures.
+- `server`'s disk layout is pinned (`server-disk-layout`): a deploy never
+  reformats, so change it only together with a reinstall.
 - Never commit secrets; respect SOPS. Move secrets files, do not re-encrypt.
 - Install tests run in CI only. On darwin `just check` evaluates them without
   building.

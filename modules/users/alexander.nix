@@ -16,8 +16,7 @@ in
         (den.batteries.user-shell "fish")
       ];
 
-      # Account-level groups master grants every user beside `networkmanager`;
-      # NixOS only, darwin accounts have no groups list.
+      # NixOS only: darwin accounts have no groups list.
       provides.to-hosts =
         { user, ... }:
         {

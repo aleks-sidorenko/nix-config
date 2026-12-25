@@ -280,9 +280,18 @@ in
   };
 
   evalTests = {
-    infra-dns-parity = {
-      expr = config.infraStacks.dns.config;
-      expected = builtins.fromJSON (builtins.readFile ./_parity-dns.json);
+    infra-dns-protected-records = {
+      expr = lib.attrNames (
+        lib.filterAttrs (
+          _: r: r.lifecycle.prevent_destroy or false
+        ) config.infraStacks.dns.config.resource.cloudflare_dns_record
+      );
+      expected = [
+        "mx_1"
+        "mx_2"
+        "txt_forward_email"
+        "www"
+      ];
     };
     infra-dns-duplicate-claims = {
       expr = names.duplicateClaims [

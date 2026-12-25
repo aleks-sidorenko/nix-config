@@ -62,7 +62,7 @@ in
           ]);
 
           # Everything that is not a server is a personal workstation, reachable
-          # as before: the tightening is aimed at the homelab, not at the
+          # on every port: the port list is aimed at the homelab, not at the
           # owner's own machines.
           deviceTags = lib.filter (tag: tag != serverTag) tags;
 
@@ -119,9 +119,14 @@ in
   };
 
   evalTests = {
-    infra-tailnet-parity = {
-      expr = config.infraStacks.tailnet.config;
-      expected = builtins.fromJSON (builtins.readFile ./_parity-tailnet.json);
+    infra-tailnet-server-ports = {
+      expr = lib.filter (lib.hasPrefix serverTag) (lib.concatMap (rule: rule.dst) acl.acls);
+      expected = [
+        "tag:server:22"
+        "tag:server:80"
+        "tag:server:443"
+        "tag:server:25565"
+      ];
     };
     infra-tailnet-tags = {
       expr = lib.attrNames acl.tagOwners;

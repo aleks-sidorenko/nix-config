@@ -5,9 +5,8 @@ so that adding someone is a single copy-paste.
 
 Each identity is one folder, named by a user's `identity` (which defaults to
 the account's username; `modules/security/authorized-keys.nix`). Hosts read
-`ssh.pub` from it into the account's SSH `authorizedKeys`. The GPG files are
-kept for the home-manager modules (gpg, ssh agent, git signing) that have not
-been ported to den yet.
+`ssh.pub` from it into the account's SSH `authorizedKeys`. The GPG files feed
+the home-manager side: gpg, the ssh agent and git signing.
 
 ```
 identities/
