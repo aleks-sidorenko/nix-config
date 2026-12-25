@@ -148,11 +148,12 @@ A quirk value may be a function of the host (`{ host, ... }:`, as calibre-web's
 
 ## Packages
 
-nixpkgs follows `nixos-26.05`. `pkgs.unstable` is `nixos-unstable` with the
-same config, used where a service needs newer releases: the *arr apps,
-FlareSolverr, Recyclarr and the Minecraft server. Both inputs are pinned in
-`flake.lock`. The Minecraft server's version is pinned apart from them: a
-world upgrades in place and cannot go back.
+nixpkgs follows `nixos-26.05`, and packages come from it. `pkgs.unstable` is
+`nixos-unstable` with the same config, for the one that stable cannot provide:
+the Minecraft server, whose world is already on a newer version than the
+release ships. A world upgrades in place and cannot go back, so that version is
+pinned and moves only by an explicit change. A few inputs (catppuccin,
+llm-agents) also build with `nixpkgs-unstable`, as their upstreams do.
 
 ## Storage
 

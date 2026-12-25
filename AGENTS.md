@@ -300,6 +300,8 @@ Stage new files (`git add`) before `just check`.
 
 ## Rules
 
+- Packages come from stable nixpkgs. `pkgs.unstable` is only for what the
+  release cannot provide, with a comment saying why.
 - No `enable`-gated aspects, no `mkIf` on roles: a host gets a feature by
   including it.
 - No `specialArgs`, no `with`, no legacy den API (`provides`/`_` other than

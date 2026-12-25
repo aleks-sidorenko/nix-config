@@ -20,7 +20,6 @@ in
       {
         services.flaresolverr = {
           enable = true;
-          package = pkgs.unstable.flaresolverr;
           inherit port;
         };
 

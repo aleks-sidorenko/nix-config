@@ -306,28 +306,12 @@ in
     server-persists-minidlna = persistsAll [ "/var/cache/minidlna" ];
     server-persists-calibre-web = persistsAll [ "/var/lib/calibre-web" ];
     server-persists-sonarr = persistsAll [ "/var/lib/sonarr" ];
-    server-sonarr-from-unstable = {
-      expr = s.services.sonarr.package.outPath;
-      expected = unstable.sonarr.outPath;
-    };
     server-persists-radarr = persistsAll [ "/var/lib/radarr" ];
-    server-radarr-from-unstable = {
-      expr = s.services.radarr.package.outPath;
-      expected = unstable.radarr.outPath;
-    };
     server-persists-prowlarr = persistsAll [ "/var/lib/private/prowlarr" ];
-    server-prowlarr-from-unstable = {
-      expr = s.services.prowlarr.package.outPath;
-      expected = unstable.prowlarr.outPath;
-    };
     # Prowlarr's state lives under it, and systemd refuses a looser mode.
     server-private-state-mode = {
       expr = lib.elem "d /var/lib/private 0700 root root -" s.systemd.tmpfiles.rules;
       expected = true;
-    };
-    server-flaresolverr-from-unstable = {
-      expr = s.services.flaresolverr.package.outPath;
-      expected = unstable.flaresolverr.outPath;
     };
     server-persists-recyclarr = persistsAll [ "/var/lib/recyclarr" ];
     server-recyclarr-targets-arr-ports = {
@@ -343,10 +327,6 @@ in
         true
         true
       ];
-    };
-    server-recyclarr-from-unstable = {
-      expr = lib.elem unstable.recyclarr.outPath (map (p: p.outPath) s.environment.systemPackages);
-      expected = true;
     };
     server-persists-minecraft = persistsAll [ "/var/lib/minecraft" ];
     server-minecraft-from-unstable = {

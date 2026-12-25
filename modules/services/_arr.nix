@@ -170,26 +170,22 @@ in
         dataDir
         ;
       apiVersion = "v3";
-      nixos =
-        media:
-        { pkgs, ... }:
-        {
-          services.${name} = {
-            enable = true;
-            package = pkgs.unstable.${name};
-            user = name;
-            inherit (media) group;
-            inherit dataDir;
-            # nginx is the ingress; opening the port here would let clients bypass it.
-            openFirewall = false;
-            settings.server.port = port;
-          };
-
-          systemd.tmpfiles.rules = [
-            "d ${dataDir} 0755 ${name} ${media.group} -"
-            "d ${media.libraryRoot} 0775 ${name} ${media.group} -"
-            "d ${media.mediaDir media.categories.${category}} 0775 ${name} ${media.group} -"
-          ];
+      nixos = media: _: {
+        services.${name} = {
+          enable = true;
+          user = name;
+          inherit (media) group;
+          inherit dataDir;
+          # nginx is the ingress; opening the port here would let clients bypass it.
+          openFirewall = false;
+          settings.server.port = port;
         };
+
+        systemd.tmpfiles.rules = [
+          "d ${dataDir} 0755 ${name} ${media.group} -"
+          "d ${media.libraryRoot} 0775 ${name} ${media.group} -"
+          "d ${media.mediaDir media.categories.${category}} 0775 ${name} ${media.group} -"
+        ];
+      };
     };
 }

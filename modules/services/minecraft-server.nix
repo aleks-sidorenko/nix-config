@@ -121,6 +121,7 @@ in
           inherit dataDir;
           jvmOpts = "-Xms2G -Xmx2G";
           # A world upgrades in place and cannot go back; bump this deliberately.
+          # From unstable only while the stable release has nothing this new.
           package = pkgs.unstable.minecraftServers.vanilla-26-3;
           openFirewall = true;
           declarative = true;
