@@ -148,11 +148,12 @@ A quirk value may be a function of the host (`{ host, ... }:`, as calibre-web's
 
 ## Packages
 
-nixpkgs follows `nixos-26.05`. `pkgs.unstable` is `nixos-unstable` with the
-same config, used where a service needs newer releases: the *arr apps,
-FlareSolverr, Recyclarr and the Minecraft server. Both inputs are pinned in
-`flake.lock`; `server`'s eval tests pin them to the revisions the live box
-was built from, so updating them is a deliberate change.
+nixpkgs follows `nixos-26.05`, and packages come from it. `pkgs.unstable` is
+`nixos-unstable` with the same config, for the one that stable cannot provide:
+the Minecraft server, whose world is already on a newer version than the
+release ships. A world upgrades in place and cannot go back, so that version is
+pinned and moves only by an explicit change. A few inputs (catppuccin,
+llm-agents) also build with `nixpkgs-unstable`, as their upstreams do.
 
 ## Storage
 
@@ -179,19 +180,16 @@ SSH key, and with it its SOPS identity, is one of those files.
 
 - **Eval tests**: `evalTests.<name> = { expr; expected; }`, declared beside
   the code they pin and collected into `checks.<system>.eval-tests`.
-- **Parity**: `modules/hosts/server/` holds fixtures generated from the
-  evaluated config of the snowfall tree `server` ran before (`_services-master.json`,
-  `_disko-master.json`, `_filesystems-master.json`). The tests compare users,
-  groups, firewall, virtual hosts, backups, secrets, networking, locale,
-  service units and the disk layout with them, and the persisted paths with
-  the live box's state.
+- **Live box**: `modules/hosts/server/` pins what a deploy could silently break
+  on `server`: the disk layout, open ports, persisted paths and backup paths.
+  It also checks that `server-vm` runs what `server` runs.
 - **Darwin**: `checks.aarch64-darwin` holds the eval tests. `just build <host>` builds the system.
 - **Stacks**: `checks.<system>.stacks-<host>`, for every host including
   `dev.stacks`, sources the library that host installs and checks its
   registry setting.
-- **Infra stacks**: each stack's rendered config is compared with the one
-  snowfall last applied (`modules/infra/_parity-<stack>.json`), and its
-  declared secrets are pinned; `checks.<system>.infra-<stack>` runs the
+- **Infra stacks**: eval tests beside each stack pin its declared secrets and
+  what must not change by accident (records and the bucket guarded from
+  destroy, the ports the tailnet ACL opens); `checks.<system>.infra-<stack>` runs the
   import-target check. `just infra-validate` needs the secrets, so it is not
   part of `just check`.
 - **Packages**: each `packages/<name>` runs its tests in `checkPhase`;

@@ -27,7 +27,7 @@ in
       let
         media = import ./_media.nix host;
         inherit (media) group;
-        package = pkgs.unstable.recyclarr;
+        package = pkgs.recyclarr;
 
         # Direct to the local apps: they disable auth for local addresses, and
         # going through the proxy would couple the sync to it.

@@ -27,9 +27,10 @@
   };
 
   evalTests = {
-    infra-storage-parity = {
-      expr = config.infraStacks.storage.config;
-      expected = builtins.fromJSON (builtins.readFile ./_parity-storage.json);
+    infra-storage-protected-bucket = {
+      expr =
+        config.infraStacks.storage.config.resource.cloudflare_r2_bucket.backups.lifecycle.prevent_destroy;
+      expected = true;
     };
     infra-storage-secrets = {
       expr = lib.attrNames config.infraStacks.storage.meta.secrets;

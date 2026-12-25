@@ -23,11 +23,14 @@ It runs a home server, the VMs that test it in CI, and a Mac workstation.
   [flake-file](https://github.com/denful/flake-file); CI fails if the flake is stale.
 - **Impermanent root.** The btrfs root is wiped on every boot, and each service
   declares the state it keeps.
-- **Homelab.** A media stack behind an nginx ingress on the tailnet, a
-  Minecraft server, and offsite backups with restic.
+- **Homelab.** A media stack behind an nginx ingress on the tailnet with
+  single sign-on, a Minecraft server, and offsite backups with restic.
+- **Infrastructure as code.** DNS, the tailnet ACL, the router, backup storage
+  and GitHub rulesets are OpenTofu stacks rendered from Nix, fed by what the
+  hosts declare.
 - **Secrets.** SOPS with age keys derived from each host's SSH host key.
-- **Tested end to end.** Eval tests, parity checks against the previous tree,
-  and a full install test for every VM host, all in CI.
+- **Tested end to end.** Eval tests and a full install test for every VM host,
+  all in CI.
 
 ## Hosts
 
@@ -48,22 +51,24 @@ and `just iso-write iso-x86_64 /dev/diskN`.
 ```
 modules/
 ├── den.nix         # den and flake setup: host/user schema, defaults, inputs
-├── flake/          # outputs and tooling: deploy-rs, nh, install tests, eval tests, devshell, naming check
+├── flake/          # outputs and tooling: deploy-rs, nh, stacks' packages, install tests, eval tests, devshell, naming check
 ├── hosts/          # one folder per host, plus home-servers.nix (what server and server-vm share)
 ├── roles/          # bundles of aspects: core, base, server, media-server, home-server, workstation
-├── system/         # boot, iso, nix, nixpkgs, locale, networking, NetworkManager, headless
+├── system/         # boot, iso, nix, nixpkgs, locale, networking, NetworkManager, headless, stylix, macOS defaults, homebrew
 ├── storage/        # disko layout, impermanence and the undeclared-state guard
-├── security/       # ssh, sops, sudo, user passwords, authorized keys
-├── services/       # tailscale, nginx, restic, the media stack, minecraft, openvpn
-├── cli/            # terminal tools: core, fish, nvim, ghostty, media, utils
-├── dev/            # git, direnv, per-project stacks, bazel, containers, k8s
+├── security/       # ssh, sops, sudo, user passwords, authorized keys, gpg, pass
+├── services/       # tailscale, nginx, authelia, restic, the media stack, minecraft, openvpn
+├── infra/          # OpenTofu stacks (dns, repos, router, storage, tailnet) and their providers
+├── cli/            # terminal tools: core, fish, nvim, ghostty, media, pdf, utils
+├── dev/            # git, direnv, Claude Code, per-project stacks, bazel, containers, k8s
 ├── gui/            # GUI apps: chrome, communication, photo and video, minecraft, raycast
 ├── hardware/       # qemu-guest
 └── users/          # alexander
-packages/           # our own programs, plain callPackage files: bootstrap, disk-report, iso-write, media-tools, shell-lib (the helpers they share)
+packages/           # our own programs, plain callPackage files: bootstrap, disk-report, iso-write, media-tools, pdf-tools, …
 identities/         # per-person public keys (see identities/README.md)
 hosts/              # per-host SSH identities (see hosts/README.md)
 secrets/            # SOPS-encrypted: nixos.yaml, darwin.yaml
+infra/              # per-stack encrypted state, provider locks and secrets
 ```
 
 - The aspect path mirrors the file path: `modules/services/nginx.nix` defines
@@ -91,6 +96,7 @@ secrets/            # SOPS-encrypted: nixos.yaml, darwin.yaml
 | `just sops-write` | Regenerate `.sops.yaml` from the hosts and their keys |
 | `just sops-rekey` | `sops-write`, then re-key every secrets file to it |
 | `just update [input]` | Update flake inputs |
+| `just infra-plan <stack>` | Plan an infra stack's changes; `just infra-apply <stack>` applies them |
 
 ## Secrets
 
@@ -103,6 +109,8 @@ secrets/            # SOPS-encrypted: nixos.yaml, darwin.yaml
   keeps the identity.
 - `.sops.yaml` is generated from the hosts' configs and those keys
   (`just sops-write`); `just check` fails when it is stale.
+- Infra credentials live in `infra/secrets.yaml` and `infra/<stack>/secrets.yaml`
+  (`just infra-secrets-edit [stack]`).
 - Edit with `sops secrets/nixos.yaml`. New hosts get their key and recipients
   from `just bootstrap-nixos` / `just bootstrap-darwin`.
 
@@ -110,8 +118,6 @@ secrets/            # SOPS-encrypted: nixos.yaml, darwin.yaml
 
 - **Eval tests** (`evalTests` in each module, run by `just check`) pin
   behaviour next to the code that owns it.
-- **Parity tests** compare `server` with snapshots of the snowfall tree's
-  evaluated config, so a port can't silently change the live box.
 - **Install tests** (`checks.x86_64-linux.install-<host>`) install each VM host
   into a disko test VM the way a real install does, then reboot and
   power-cycle it. They check that:
@@ -132,17 +138,7 @@ requests to `master`, then builds `server`.
 | [docs/claude-code.md](docs/claude-code.md) | Plugins, skills and language servers Claude Code gets, and how to add one |
 | [AGENTS.md](AGENTS.md) | Conventions and step-by-step recipes for adding features, hosts, users, settings and quirks |
 | [identities/README.md](identities/README.md) | Public key material per person |
-
-## Status
-
-This tree replaces the earlier snowfall-lib configuration, which stays
-available at the [`v1`](https://github.com/aleks-sidorenko/nix-config/tree/v1)
-tag. The rewrite lands in slices, tracked in
-[#272](https://github.com/aleks-sidorenko/nix-config/issues/272).
-
-- **Ported:** the base system, the server role, everything `server` runs, the
-  macOS `workbook` with its home, the DNS, router, storage and tailnet stacks, the
-  installer ISO, and bootstrapping new hosts.
+| [hosts/README.md](hosts/README.md) | SSH identity per host |
 
 ## License
 
